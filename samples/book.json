@@ -1,0 +1,38 @@
+{
+  "name": "雾港地志",
+  "recursive_scanning": true,
+  "entries": [
+    {
+      "id": 1,
+      "keys": [
+        "钥匙"
+      ],
+      "content": "铜钥匙上刻着北塔的坐标。",
+      "probability": 100,
+      "sticky": 2,
+      "cooldown": 1,
+      "priority": 50
+    },
+    {
+      "id": 2,
+      "keys": [
+        "北塔"
+      ],
+      "content": "北塔的门锁已生锈。",
+      "depth": 2,
+      "priority": 60
+    },
+    {
+      "id": 3,
+      "keys": [
+        "/潮汐|落潮/"
+      ],
+      "secondary_keys": [
+        "海"
+      ],
+      "selective": true,
+      "content": "落潮时可以步行到旧码头。",
+      "group": "航线"
+    }
+  ]
+}

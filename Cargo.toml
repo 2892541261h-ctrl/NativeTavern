@@ -1,0 +1,36 @@
+[package]
+name = "native_tavern"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "rlib", "staticlib"]
+
+[features]
+bindings = ["uniffi/cli"]
+
+[[bin]]
+name = "bindgen"
+required-features = ["bindings"]
+path = "src/bindgen.rs"
+
+[dependencies]
+uniffi = "=0.29.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+regex = "1"
+base64 = "0.22"
+crc32fast = "1"
+flate2 = "1"
+json-patch = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"

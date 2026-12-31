@@ -1,0 +1,70 @@
+{
+  "name": "雾港 · 叙事",
+  "temperature": 0.85,
+  "top_p": 0.95,
+  "max_tokens": 800,
+  "budget": 8192,
+  "lore_budget": 1000,
+  "memory_budget": 1800,
+  "modules": [
+    {
+      "key": "rules",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "character",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "persona",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "world",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "memory",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "lore",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "history",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "post",
+      "enabled": true,
+      "role": "system",
+      "depth": 0
+    },
+    {
+      "key": "lamp",
+      "text": "<% if (灯火) { %>灯塔亮着。<% } else { %>灯塔熄灭。<% } %>"
+    }
+  ],
+  "regex": [
+    {
+      "stage": "display",
+      "find": "^林潮：",
+      "replace": ""
+    }
+  ]
+}

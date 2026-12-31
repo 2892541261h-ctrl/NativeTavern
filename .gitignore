@@ -1,0 +1,14 @@
+/target/
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+*.db*
+*.jks
+*.keystore
+*.apk
+__pycache__/
+bindings/
+/android/app/src/main/jniLibs/
+/android/app/src/main/java/uniffi/

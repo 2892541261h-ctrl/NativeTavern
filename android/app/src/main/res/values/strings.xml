@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">NativeTavern</string>
+    <string name="chats">会话</string>
+    <string name="cards">角色卡</string>
+    <string name="studio">工作台</string>
+    <string name="settings">设置</string>
+    <string name="back">返回</string>
+    <string name="send">发送</string>
+    <string name="stop">停止</string>
+    <string name="world">已知世界</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#286B61</item>
+    </style>
+</resources>

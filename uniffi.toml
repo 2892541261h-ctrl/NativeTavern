@@ -1,0 +1,8 @@
+[bindings.kotlin]
+package_name = "uniffi.native_tavern"
+cdylib_name = "native_tavern"
+android = true
+
+[bindings.swift]
+module_name = "NativeTavern"
+ffi_module_name = "NativeTavernFFI"

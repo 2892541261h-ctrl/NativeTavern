@@ -1,0 +1,58 @@
+# NativeTavern
+
+以 Android 9+ 为首发平台的原生 AI 角色扮演客户端。Rust 负责存档、提示词、模型请求和世界状态，Kotlin 与 Jetpack Compose 提供简体中文界面。本地优先，无需注册、Node.js 或本地服务器。许可证为 GPL-3.0-or-later。
+
+**开发预览**。本仓库提供源码、原创演示和 CI 配置。Rust 编译、APK 安装和 Android 权限测试仍需在配有工具链的环境中验证。尚无正式发布版。
+
+## 用雾港故事体验
+
+1. 首次运行会导入林潮、阿禾、雾港地志和叙事预设。在「角色卡」选择林潮并新建存档，可以选择人设、附加世界书、预设和开场白。
+2. 「设置」中聊天与推演默认各自使用本地演示。发送「铜钥匙在哪里？」。流式回复完成后，推演将钥匙写入已知世界。演示模型只用于检查流程。
+3. 点击地图查看玩家已知信息。进入「工作台」查看时间线、完整世界、来源、幕后事件和上下文预览。幕后事实「失踪者在北岛修船」不应出现在聊天请求中。
+4. 点击气泡可编辑、隐藏、加书签、多选或分支。本地演示中点击「重新生成」，林潮会收起钥匙，抽屉中的铜钥匙应随之消失。切回上一候选后等待重算，钥匙应重新出现。失败时可重试或手动跳过。预览不会消耗世界书持续时间。
+5. 真实连接需填写 HTTPS 基础地址（如 https://api.openai.com/v1）、模型名及密钥。分别选择聊天和推演连接。推演服务会收到幕后信息。连接编辑时留空密钥将清除旧密钥。
+6. 在「设置」用系统文件选择器导出明文 JSON。恢复会替换本机数据并清除模型密钥，操作前请备份。勿把备份或使用中的卡片提交至公共仓库。
+
+## 从干净环境构建
+
+以 Debian 13 x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。Debian 13 默认的 OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential curl git unzip pkg-config python3 gjs openjdk-21-jdk
+# 从 https://rustup.rs 安装 stable，并在新终端确认 cargo 和 rustup 可用
+# 从 https://gradle.org/releases/ 解压 gradle-8.11.1-bin.zip 到 $HOME/opt
+# 从 https://developer.android.com/studio 下载 command-line tools
+# 解压至下方 latest 目录，保证 latest/bin/sdkmanager 存在
+export ANDROID_HOME="$HOME/Android/Sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+export PATH="$HOME/opt/gradle-8.11.1/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+sdkmanager --licenses
+sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
+rustup component add clippy
+export CARGO_BUILD_JOBS=1
+cargo install cargo-ndk --version 3.5.4 --locked
+# 进入仓库根目录执行
+python3 tests/offline.py
+gjs tests/helper.js
+# 可选桌面浏览器测试，需要 Firefox、python3-gi 和 gir1.2-gdkpixbuf-2.0
+# python3 tests/panel.py
+cargo test --lib
+cargo clippy --lib --tests
+bash scripts/native.sh
+gradle --no-daemon :android:app:assembleDebug :android:app:lintDebug
+adb devices
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+gradle --no-daemon :android:app:connectedDebugAndroidTest
+```
+
+真机需开启开发者选项和 USB 调试并确认本机授权。4 GB 内存建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。首个联网构建生成 Cargo.lock，正式发布前应审阅并提交锁文件。
+
+## 文档
+
+- [模块、数据与一致性](docs/architecture.md)
+- [兼容清单和扩展权限](docs/compatibility.md)
+- [向量接口接入](docs/vectors.md)
+- [验收与发行检查](docs/release.md)
+- [贡献指南](CONTRIBUTING.md) · [许可正文](LICENSE)

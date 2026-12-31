@@ -1,0 +1,160 @@
+use super::*;
+use base64::{engine::general_purpose::STANDARD,Engine};
+fn fixture()->(Arc<Tavern>,Save){
+    let engine=Tavern::new(":memory:".into());
+    let save=engine.transaction(|c|{
+        let card:V=serde_json::from_str(include_str!("../samples/card.json"))?;
+        let id=db::put(c,&json!({"kind":"card","body":card}))?;
+        let view=dispatch(c,&json!({"action":"create","card":id["id"]}))?;
+        Ok(serde_json::from_value::<Save>(view["save"].clone())?)
+    }).unwrap();
+    (engine,save)
+}
+fn key_delta()->Delta{
+    let f=json!({"text":"玩家持有铜钥匙","kind":"物品","known":["*"],"importance":10});
+    serde_json::from_value(json!({"facts":{"铜钥匙":f},"memories":[f]})).unwrap()
+}
+#[test]
+fn key_handoff_and_branch(){
+    let (_,mut save)=fixture();
+    let mut t=Turn::new("assistant","给你钥匙".into());
+    t.delta=Some(key_delta());
+    t.choices.push("我留下钥匙".into());
+    t.script=json!([{"op":"add","path":"/inventory","value":["铜钥匙"]}]);
+    let id=t.id.clone();
+    save.turns.push(t);
+    let fork=save.fork(1);
+    assert_ne!(save.id,fork.id);
+    assert!(fork.world().unwrap().facts.contains_key("铜钥匙"));
+    save.modify(&json!({"action":"select","turn":id,"index":1})).unwrap();
+    let w=save.world().unwrap();
+    assert!(w.memories.is_empty() && !w.facts.contains_key("铜钥匙"));
+    assert!(w.variables["inventory"].is_null());
+    assert_eq!(fork.world().unwrap().variables["inventory"][0],"铜钥匙");
+    assert_eq!(save.pending(),Some(1));
+}
+#[test]
+fn bad_patch_is_atomic(){
+    let mut vars=json!({"a":1});
+    let ops=json!([{"op":"replace","path":"/a","value":2},{"op":"remove","path":"/bad"}]);
+    assert!(patch_variables(&mut vars,&ops).is_err());
+    assert_eq!(vars,json!({"a":1}));
+    assert!(key_delta().validate(&["铜钥匙".to_owned()]).is_err());
+}
+#[test]
+fn secret_never_in_character_prompt_and_old_memory_recalled(){
+    let (app,mut save)=fixture();
+    save.turns[0].delta=Some(key_delta());
+    for _ in 0..150 {save.turns.push(Turn::new("user","潮声渐起。".into()))}
+    save.turns.push(Turn::new("user","我的铜钥匙呢？".into()));
+    app.transaction(|c|{
+        db::persist(c,&mut save,"test")?;
+        assert!(db::recall(c,&save.id,"钥匙")?.contains(&save.turns[0].id));
+        let p=prompt::preview(c,&save)?;
+        assert!(!p.to_string().contains("北岛修船"));
+        assert!(p["request"].to_string().contains("玩家持有铜钥匙"));
+        assert_eq!(p["sources"][0]["turn"],save.turns[0].id);
+        assert!(!view(c,&save)?["player"].to_string().contains("北岛修船"));
+        assert!(prompt::simulation(c,&save)?.to_string().contains("北岛修船"));
+        Ok(())
+    }).unwrap()
+}
+#[test]
+fn preview_lore_is_repeatable_and_read_only(){
+    let (app,mut save)=fixture();
+    app.transaction(|c|{
+        let book:V=serde_json::from_str(include_str!("../samples/book.json"))?;
+        save.book=nonempty(&db::put(c,&json!({"kind":"book","body":book}))?,"id")?;
+        save.turns.push(Turn::new("user","铜钥匙".into()));
+        db::persist(c,&mut save,"edit")?;
+        let before=db::list(c,true)?;
+        let a=prompt::preview(c,&save)?;
+        assert_eq!(arr(&a["lore"]).len(),2);
+        assert_eq!(a,prompt::preview(c,&save)?);
+        assert_eq!(before,db::list(c,true)?);
+        Ok(())
+    }).unwrap()
+}
+#[test]
+fn revision_and_replay(){
+    let (app,mut save)=fixture();
+    let mut stale=save.clone();
+    app.transaction(|c|{
+        for n in 2..15 {
+            save.name=format!("版本 {n}");
+            db::persist(c,&mut save,"configure")?;
+        }
+        assert_eq!(db::replay(c,&save.id,12)?.name,"版本 12");
+        let archive=db::list(c,true)?;
+        db::restore(c,&archive)?;
+        assert_eq!(db::replay(c,&save.id,12)?.name,"版本 12");
+        Ok(())
+    }).unwrap();
+    assert!(app.transaction(|c|db::persist(c,&mut stale,"simulate")).is_err());
+    assert_eq!(app.transaction(|c|db::load(c,&save.id)).unwrap().name,"版本 14")
+}
+#[test]
+fn backup_no_credentials_and_rollback_bad_restore(){
+    let (app,save)=fixture();
+    let backup=app.transaction(|c|{
+        db::put(c,&json!({"kind":"connection","body":{"name":"remote","model":"llm","url":"https://example.org/v1","api_key":"SECRET_TEST"}}))?;
+        db::list(c,true)
+    }).unwrap();
+    assert!(!backup.to_string().contains("SECRET_TEST"));
+    let mut broken=backup.clone();
+    broken["saves"][0]["card"]=json!("missing");
+    assert!(app.transaction(|c|db::restore(c,&broken)).is_err());
+    app.transaction(|c|{
+        assert_eq!(db::list(c,true)?,backup);
+        db::restore(c,&backup)?;
+        assert_eq!(db::load(c,&save.id)?.name,save.name);
+        Ok(())
+    }).unwrap()
+}
+#[test]
+fn card_png_and_unknown_fields(){
+    for png in [include_bytes!("../tests/card.png").as_slice(),include_bytes!("../tests/v2.png").as_slice()]{
+        let (v,_)=import::parse(&json!({"kind":"card","png":STANDARD.encode(png)})).unwrap();
+        assert!(v["_avatar_png"].is_string());
+        assert!(import::data(&v)["extensions"].is_object());
+        assert!(!s(import::data(&v),"name").is_empty());
+    }
+}
+#[test]
+fn ejs_and_regex(){
+    let vars=json!({"char":"林潮","lit":true,"items":["甲","乙"]});
+    let input="{{char}}<% if (lit) { %><% for (const x of items) { %><%= x %><% } %><% } else { %>空<% } %>";
+    assert_eq!(template::render(input,&vars).unwrap(),"林潮甲乙");
+    let preset=json!({"regex":[{"find":"甲","replace":"乙","stage":"input"}]});
+    assert_eq!(template::transform(&preset,"input","甲").unwrap(),"乙");
+    assert_eq!(template::transform(&preset,"display","甲").unwrap(),"甲")
+}
+#[test]
+fn offline_chat_and_simulation(){
+    let (app,save)=fixture();
+    let a=json!({"id":save.id,"revision":1,"action":"send","text":"钥匙"});
+    let out=app.run(&a,"",&|_|{}).unwrap();
+    assert_eq!(out["pending"],2);
+    let next=json!({"id":save.id,"revision":2,"action":"simulate"});
+    let simulated=app.run(&next,"",&|_|{}).unwrap();
+    assert!(simulated["pending"].is_null());
+    assert_eq!(simulated["player"]["铜钥匙"][1]["text"],"玩家持有铜钥匙");
+    assert!(app.run(&next,"",&|_|{}).is_err());
+    let regen=json!({"id":save.id,"revision":3,"action":"regenerate"});
+    let new=app.run(&regen,"",&|_|{}).unwrap();
+    assert!(new["player"]["铜钥匙"].is_null());
+    let simulated=app.run(&json!({"id":save.id,"revision":4,"action":"simulate"}),"",&|_|{}).unwrap();
+    assert!(simulated["player"]["铜钥匙"].is_null());
+    let id=&simulated["save"]["turns"][2]["id"];
+    let select=json!({"id":save.id,"revision":5,"action":"select","turn":id,"index":0});
+    app.transaction(|c|dispatch(c,&select)).unwrap();
+    let back=app.run(&json!({"id":save.id,"revision":6,"action":"simulate"}),"",&|_|{}).unwrap();
+    assert_eq!(back["player"]["铜钥匙"][1]["text"],"玩家持有铜钥匙");
+}
+#[test]
+fn cancelled_generation_does_not_commit(){
+    let (app,save)=fixture();
+    let a=json!({"id":save.id,"revision":1,"action":"send","text":"停下"});
+    assert!(app.run(&a,"",&|_|app.stop()).is_err());
+    assert_eq!(app.transaction(|c|db::load(c,&save.id)).unwrap().revision,1);
+}
