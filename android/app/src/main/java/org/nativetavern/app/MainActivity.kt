@@ -22,6 +22,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -228,7 +230,7 @@ private fun Conversation(vm: TavernModel) {
     }) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.chat = false }) { Icon(Icons.Outlined.ArrowBack,stringResource(R.string.back)) }
+                IconButton(onClick = { vm.chat = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.back)) }
                 Column(Modifier.weight(1f)) {
                     Text(save.str("name"),maxLines = 1,fontWeight = FontWeight.Bold)
                     Hint(vm.phase.ifBlank { vm.entry(vm.settings.str("chat")).title().ifBlank { "本地演示" } })
@@ -324,7 +326,7 @@ private fun Conversation(vm: TavernModel) {
                 OutlinedTextField(vm.draft,{ vm.draft = it },Modifier.weight(1f),maxLines = 5,
                     placeholder = { Text("说点什么…") },shape = RoundedCornerShape(24.dp))
                 FilledIconButton(onClick = { vm.send() },enabled = vm.draft.isNotBlank() && (!vm.busy || vm.phase == "推演中")) {
-                    Icon(Icons.Outlined.Send,stringResource(R.string.send))
+                    Icon(Icons.AutoMirrored.Outlined.Send,stringResource(R.string.send))
                 }
             }
         }

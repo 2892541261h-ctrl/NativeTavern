@@ -16,7 +16,7 @@
     }
     function getChatMessages(range) {
         const rows = copy(state.messages);
-        if (typeof range === "number") return [rows.at(range)].filter(Boolean);
+        if (typeof range === "number") return [rows[range < 0 ? rows.length + range : range]].filter(Boolean);
         return rows;
     }
     const getVariables = () => copy(state.variables);

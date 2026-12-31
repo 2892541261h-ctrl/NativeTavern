@@ -44,6 +44,7 @@ jobs:
       - run: cargo install cargo-ndk --version 3.5.4 --locked
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/native.sh
       - run: gradle --no-daemon :android:app:assembleDebug :android:app:assembleDebugAndroidTest :android:app:lintDebug
+      - run: bash scripts/verify-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: NativeTavern-debug
@@ -63,3 +64,12 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: gradle --no-daemon :android:app:connectedDebugAndroidTest
+      - name: Archive instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          if-no-files-found: ignore
+          path: |
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/

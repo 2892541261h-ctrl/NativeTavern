@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         versionCode = parts[0]*1000000 + parts[1]*1000 + parts[2]
         versionName = releaseName
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "org.nativetavern.app.IsolatedRunner"
         ndk { abiFilters += listOf("arm64-v8a","x86_64","armeabi-v7a") }
     }
     buildFeatures { compose = true }
@@ -40,4 +40,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

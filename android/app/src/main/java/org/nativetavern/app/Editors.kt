@@ -34,7 +34,7 @@ internal fun ObjectEditor(
                     TextButton(onClick = { raw = true }) { Text("高级 JSON") }
                 }
                 HorizontalDivider()
-                CompositionLocalProvider(Validation provides { id,invalid ->
+                CompositionLocalProvider(LocalValidation provides { id,invalid ->
                     problems = if (invalid) problems + id else problems - id
                 }) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
@@ -65,7 +65,7 @@ internal fun ObjectEditor(
     }
 }
 
-private val Validation = staticCompositionLocalOf<(String,Boolean) -> Unit> { { _,_ -> } }
+private val LocalValidation = staticCompositionLocalOf<(String,Boolean) -> Unit> { { _,_ -> } }
 
 @Composable
 private fun TextValue(body: JSONObject, key: String, title: String) {
@@ -91,7 +91,7 @@ private fun NumberValue(
     body: JSONObject, key: String, title: String, default: Number, min: Double = 0.0, max: Double = 131072.0
 ) {
     var text by remember(body,key) { mutableStateOf(body.str(key).ifBlank { default.toString() }) }
-    val report = Validation.current
+    val report = LocalValidation.current
     val id = remember(body,key) { System.identityHashCode(body).toString()+"."+key }
     var invalid by remember(body,key) { mutableStateOf(false) }
     DisposableEffect(id) { onDispose { report(id,false) } }
