@@ -16,6 +16,6 @@ Android 的 TavernModel 通过 UniFFI 调用 Tavern。数据库路径由平台�
 
 ## 上下文
 
-在角色知情过滤之后，记忆经 FTS5、字符重合、人物、关系、时间顺序、重要度和锁定状态排序。原文、角色约束与当前世界具有较高分配优先级。预算单位为 Unicode 字符，非供应商 token。预览展示请求、字符用量、命中来源和裁剪内容。检索索引按存档隔离，每次提交重建该存档索引。长篇存档仍需真机性能评估。
+在角色知情过滤之后，记忆经 FTS5、字符重合、人物、关系、时间顺序、重要度和锁定状态排序。原文、角色约束与当前世界具有较高分配优先级。预算单位为 Unicode 字符，非供应商 token。预览展示请求、字符用量、命中来源和裁剪内容。检索索引按存档隔离，每次提交重建该存档索引。第二版迁移加入 trigram 历史消息索引，回填所有可见候选。少于三个字符的查询使用子串查找。长篇存档仍需真机性能评估。
 
 world.facts 与 memories 为键值事实和追加记忆。两者条目含 text、kind、known，可选 time、people、importance（0–10）、disabled、locked。模型应严格输出含 facts 和 memories 的 JSON 对象。脚本管理键由卡片 extensions.native_tavern.managed 声明，推演不能写同名事实。

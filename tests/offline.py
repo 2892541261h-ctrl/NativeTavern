@@ -63,6 +63,18 @@ class Storage(unittest.TestCase):
             self.db.execute("INSERT INTO library VALUES('x','card','invalid')")
         self.assertEqual(self.db.execute("SELECT count(*) FROM saves").fetchone(),(2,))
 
+    def test_search_upgrade_and_cleanup(self):
+        turns = [{"id":"one","choices":["铜钥匙留在灯塔","不在此处"],"selected":0,"hidden":False},
+                 {"id":"two","choices":["铜钥匙不可见"],"selected":0,"hidden":True}]
+        self.db.execute("UPDATE saves SET body=? WHERE id='a'",(json.dumps({"turns":turns}),))
+        self.db.executescript((ROOT/"migrations/002.sql").read_text())
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(),(2,))
+        sql=(ROOT/"src/search.sql").read_text()
+        self.assertEqual(self.db.execute(sql,('"铜钥匙"',)).fetchall(),[("a","one","铜钥匙留在灯塔")])
+        self.assertEqual(self.db.execute(sql,('"不在此处"',)).fetchall(),[])
+        self.db.execute("DELETE FROM saves WHERE id='a'")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM story_search").fetchone(),(0,))
+
     def test_snapshot_cascade(self):
         self.db.execute("INSERT INTO events(save_id,revision,action,payload) VALUES('a',1,'create','[]')")
         self.db.execute("INSERT INTO snapshots VALUES('a',1,'{}')")

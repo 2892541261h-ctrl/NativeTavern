@@ -20,7 +20,7 @@ pub fn preview(c:&Connection,save:&Save)->Result<V>{
     }
     vars["char"]=json!(actor);
     vars["user"]=json!(persona["name"].as_str().unwrap_or("玩家"));
-    let recent=save.turns.iter().rev().filter(|t|!t.hidden).take(4).map(|t|t.text()).collect::<Vec<_>>().join(" ");
+    let recent=save.turns.iter().rev().filter(|t|!t.hidden).take(4).map(|t|t.spoken()).collect::<Vec<_>>().join(" ");
     let query:BTreeSet<_>=recent.chars().filter(|x|x.is_alphanumeric()).collect();
     let hits=db::recall(c,&save.id,&recent)?;
     let facts=world.facts.iter().filter(|(_,(_,f))|f.visible(&actor)).map(|(k,(_,f))|format!("{} {}：{}",f.time,k,f.text)).collect::<Vec<_>>().join("\n");
@@ -69,7 +69,7 @@ pub fn preview(c:&Connection,save:&Save)->Result<V>{
         if key=="history"{
             history_at=Some(rows.len());
             for (i,t) in save.turns.iter().rev().filter(|t|!t.hidden).enumerate(){
-                let body=template::transform(&p,"context",t.text())?;
+                let body=template::transform(&p,"context",&t.spoken())?;
                 history.push((key.to_owned(),message(&t.role,&body),0,if i<2{i}else{20+i}));
             }
             history.reverse();

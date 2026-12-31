@@ -54,7 +54,7 @@ pub fn select(save:&Save,books:[&V;2],budget:usize)->Vec<V>{
             let sticky=age<=num(e,"sticky",0);
             if !sticky && age<=num(e,"sticky",0).saturating_add(num(e,"cooldown",0)){continue}
             let depth=num(e,"scan_depth",num(book,"scan_depth",4)).min(1000) as usize;
-            let mut text=history.iter().rev().take(depth).map(|t|t.text()).collect::<Vec<_>>().join("\n");
+            let mut text=history.iter().rev().take(depth).map(|t|t.spoken()).collect::<Vec<_>>().join("\n");
             if pass>0{text.push_str(&recursive)}
             let reason=if sticky {"持续"} else if e["constant"]==true {"常驻"} else {
                 let Some(k)=keys(e,"keys","key").iter().filter_map(V::as_str).find(|k|matches(e,k,&text)) else{continue};

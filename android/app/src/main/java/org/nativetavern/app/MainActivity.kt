@@ -137,28 +137,36 @@ internal fun Confirm(title: String, text: String, dismiss: () -> Unit, accept: (
 private fun Saves(vm: TavernModel) {
     var query by remember { mutableStateOf("") }
     var favorites by remember { mutableStateOf(false) }
+    val results by produceState(JSONObject(),query,vm.library) {
+        value = JSONObject()
+        try { value = vm.search(query) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { vm.notice = e.message ?: "搜索失败" }
+    }
     val saves = vm.library.rows("saves").filter {
-        (!favorites || it.optBoolean("favorite")) && (it.str("name") + it.str("last")).contains(query,true)
+        (!favorites || it.optBoolean("favorite")) && (it.str("name").contains(query,true) || results.has(it.str("id")))
     }.sortedByDescending { it.optBoolean("favorite") }
     LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Field("搜索存档或最近消息",query) { query = it }
+            Field("搜索存档和历史对话",query) { query = it }
             Tools {
                 FilterChip(favorites,{ favorites = !favorites },label = { Text("仅收藏") })
                 Button(onClick = { vm.page = 1 }) { Text("新建存档") }
             }
         }
-        if (saves.isEmpty()) item {
+        if (saves.isEmpty() && (query.isNotBlank() || favorites)) item {
+            Hint("没有符合条件的存档")
+        } else if (saves.isEmpty()) item {
             Section("每段故事，独立保存","选择角色卡开始故事。初次体验可直接使用本地演示模型。") {
                 Button(onClick = { vm.page = 1 }) { Text("浏览角色卡") }
             }
         }
         items(saves,key = { it.str("id") }) { save ->
-            Card(onClick = { vm.open(save.str("id")) },modifier = Modifier.fillMaxWidth()) {
+            Card(onClick = { vm.open(save.str("id"),results.child(save.str("id")).str("turn")) },modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text((if (save.optBoolean("favorite")) "★ " else "") + save.str("name"),
                         style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
-                    Text(save.str("last").ifBlank { "尚未开始" },maxLines = 2)
+                    Text(results.child(save.str("id")).str("snippet").ifBlank { save.str("last").ifBlank { "尚未开始" } },maxLines = 2)
                     Hint(vm.entry(save.str("card")).title() + " · " + save.optInt("count") + " 条消息" +
                         if (save.optBoolean("pending")) " · 待推演" else "")
                 }
@@ -172,7 +180,7 @@ private fun Conversation(vm: TavernModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val save = vm.save
-    val turns = save.rows("turns")
+    val turns = remember(save) { save.rows("turns") }
     val list = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     var search by remember { mutableStateOf(false) }
@@ -180,11 +188,29 @@ private fun Conversation(vm: TavernModel) {
     var chosen by remember(save) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var deleting by remember { mutableStateOf<JSONObject?>(null) }
-    val shown = turns.withIndex().filter { (_,t) ->
-        (!starred || t.optBoolean("bookmark")) && t.selected().contains(query,true)
+    val shown = remember(save,query,starred) {
+        turns.withIndex().filter { (_,t) ->
+            (!starred || t.optBoolean("bookmark")) && t.selected().contains(query,true)
+        }
     }
+    var panel by remember(save.str("id")) { mutableStateOf(false) }
+    var match by remember(save.str("id")) { mutableStateOf(vm.focusTurn) }
     LaunchedEffect(turns.size,vm.stream.length,save.str("id")) {
-        if (query.isBlank() && shown.isNotEmpty()) list.scrollToItem(shown.size - 1 + if (vm.stream.isEmpty()) 0 else 1)
+        val index = if (vm.focusTurn.isEmpty()) -1 else shown.indexOfFirst { it.value.str("id") == vm.focusTurn }
+        if (index >= 0) {
+            list.scrollToItem(index)
+            vm.focusTurn = ""
+        } else if (query.isBlank() && !starred && shown.isNotEmpty()) {
+            list.scrollToItem(shown.lastIndex + if (vm.stream.isEmpty()) 0 else 1)
+        }
+    }
+    BackHandler(drawer.isOpen || search || chosen.isNotEmpty() || panel) {
+        when {
+            drawer.isOpen -> scope.launch { drawer.close() }
+            panel -> panel = false
+            chosen.isNotEmpty() -> chosen = emptySet()
+            else -> { search = false; query = ""; starred = false }
+        }
     }
     ModalNavigationDrawer(drawerState = drawer,drawerContent = {
         ModalDrawerSheet {
@@ -241,8 +267,9 @@ private fun Conversation(vm: TavernModel) {
                     var expanded by remember { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth(),horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
                         Hint((if (user) vm.entry(save.str("persona")).title().ifBlank { "我" } else vm.card.str("name")) +
-                            (if (t.optBoolean("bookmark")) "  ★" else "") + (if (id in chosen) "  ✓" else ""))
-                        Surface(onClick = { expanded = !expanded },modifier = Modifier.fillMaxWidth(0.9f),
+                            (if (t.optBoolean("bookmark")) "  ★" else "") + (if (id in chosen) "  ✓" else "") +
+                            (if (id == match) " · 搜索结果" else ""))
+                        Surface(onClick = { expanded = !expanded; match = "" },modifier = Modifier.fillMaxWidth(0.9f),
                             shape = RoundedCornerShape(16.dp), color = if (user) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh) {
                             val label = if (t.optBoolean("hidden") && !expanded) "已隐藏 · 点击查看"
@@ -284,6 +311,14 @@ private fun Conversation(vm: TavernModel) {
                     Action("续写") { vm.send("continue") }
                 }
                 if (vm.phase.isNotBlank()) Action(stringResource(R.string.stop)) { vm.stop() }
+                if (vm.card.child("extensions").child("native_tavern").str("html").isNotBlank()) {
+                    Action(if (panel) "收起面板" else "互动面板") { panel = !panel }
+                }
+            }
+            if (panel) {
+                Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState())) {
+                    ScriptPanel(vm)
+                }
             }
             Row(Modifier.padding(8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(vm.draft,{ vm.draft = it },Modifier.weight(1f),maxLines = 5,

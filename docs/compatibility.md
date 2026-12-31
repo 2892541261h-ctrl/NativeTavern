@@ -8,7 +8,9 @@
 | 正则 | regex 数组，stage 取 input、output、display、context，find 和 replace | Rust regex 语法，不支持回溯引用式匹配 |
 | 模板 | {{char}}、{{user}}、变量路径、EJS 输出、if/else、for of | 受限解释器，禁止任意 JS 求值，最多嵌套 12 层，每循环最多 128 项 |
 | MVU | variables 初值，UpdateVariable 和可选 JSONPatch 包裹的 RFC 6902 数组 | 根节点必须保持对象，最多 128 项，单份变量上限 256 KiB |
-| 动态面板 | extensions.native_tavern.html 内联 HTML、CSS 和 JS | 仅授权后在工作台内运行，依赖新版 Android System WebView，无完整酒馆 DOM |
+| 动态面板 | extensions.native_tavern.html 内联 HTML、CSS 和 JS | 仅授权后在聊天或工作台的面板中运行，依赖新版 Android System WebView，无完整酒馆 DOM |
+
+角色卡、人设、世界书、原生预设、正则和记忆均提供表单。使用「高级 JSON」可以保留或修改额外字段。
 
 参考 [原创角色](../samples/card.json)、[世界书](../samples/book.json) 和 [预设](../samples/preset.json)。JSON 字段名区分大小写。预设示例中的灯火条件读取当前脚本变量。MVU 示例为 `<UpdateVariable>[{"op":"replace","path":"/灯火","value":0}]</UpdateVariable>`。
 

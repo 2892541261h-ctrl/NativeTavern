@@ -4,11 +4,14 @@ use std::collections::BTreeSet;
 pub fn open(path:&str)->Result<Connection>{
     let c=Connection::open(path)?;
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-    match c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0))? {
-        0=>{let tx=c.unchecked_transaction()?;tx.execute_batch(include_str!("../migrations/001.sql"))?;tx.commit()?;}
-        1=>(),
-        _=>return Err("需要更新应用才能读取数据库".into())
+    let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0))?;
+    let migrations=[include_str!("../migrations/001.sql"),include_str!("../migrations/002.sql")];
+    if version<0 || version as usize>migrations.len(){
+        return Err("需要更新应用才能读取数据库".into())
     }
+    let tx=c.unchecked_transaction()?;
+    for sql in migrations.iter().skip(version as usize){tx.execute_batch(sql)?}
+    tx.commit()?;
     Ok(c)
 }
 pub fn get(c:&Connection,id:&str,kind:&str)->Result<V>{
@@ -46,7 +49,34 @@ pub fn recall(c:&Connection,id:&str,text:&str)->Result<BTreeSet<String>> {
     let rows=stmt.query_map([id,&q],|r|r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
+pub fn search(c:&Connection,query:&str)->Result<V>{
+    let mut matches=object();
+    let query=query.trim();
+    if query.is_empty(){return Ok(matches)}
+    let (sql,arg)=if query.chars().count()<3{
+        ("SELECT save_id,turn_id,content FROM story_search WHERE instr(lower(content),lower(?1))>0 ORDER BY rowid DESC",query.to_owned())
+    }else{
+        (include_str!("search.sql"),format!("\"{}\"",query.replace('"',"\"\"")))
+    };
+    let mut stmt=c.prepare(sql)?;
+    let mut rows=stmt.query([arg])?;
+    while let Some(row)=rows.next()?{
+        let id:String=row.get(0)?;
+        if matches.get(id.as_str()).is_some(){continue}
+        let text:String=row.get(2)?;
+        let start=text.to_lowercase().find(&query.to_lowercase()).unwrap_or_default();
+        let chars=text.char_indices().take_while(|(offset,_)|*offset<start).count();
+        let snippet:String=text.chars().skip(chars.saturating_sub(18)).take(76).collect();
+        matches[id.as_str()]=json!({"turn":row.get::<_,String>(1)?,"snippet":snippet});
+    }
+    Ok(matches)
+}
 fn index(c:&Connection,save:&Save)->Result<()>{
+    c.execute("DELETE FROM story_search WHERE save_id=?",[&save.id])?;
+    let mut messages=c.prepare("INSERT INTO story_search(save_id,turn_id,content) VALUES(?,?,?)")?;
+    for t in save.turns.iter().filter(|t|!t.hidden){
+        messages.execute(params![save.id,t.id,t.spoken()])?;
+    }
     c.execute("DELETE FROM recall WHERE save_id=?",[&save.id])?;
     let w=save.world()?;
     let mut stmt=c.prepare("INSERT INTO recall(save_id,source,content) VALUES(?,?,?)")?;
@@ -116,7 +146,7 @@ pub fn list(c:&Connection,backup:bool)->Result<V>{
             logs[save.id.as_str()]=V::Array(events);
             saves.push(serde_json::to_value(save)?)
         }else{
-            let last=save.turns.iter().rev().find(|t|!t.hidden).map(|t|t.text().chars().take(72).collect::<String>());
+            let last=save.turns.iter().rev().find(|t|!t.hidden).map(|t|t.spoken().chars().take(72).collect::<String>());
             saves.push(json!({"id":save.id,"name":save.name,"favorite":save.favorite,"card":save.card,
                 "count":save.turns.len(),"last":last,"pending":save.pending().is_some()}));
         }

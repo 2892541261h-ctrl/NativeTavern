@@ -180,10 +180,7 @@ fn view(c:&Connection,save:&Save)->Result<V>{
     let preset=db::get(c,&save.preset,"preset")?;
     let mut displays=vec![];
     for turn in &save.turns {
-        let text=if turn.role=="assistant"{
-            extract_patch(turn.text()).map(|p|p.0).unwrap_or_else(|_|turn.text().into())
-        }else{turn.text().to_owned()};
-        displays.push(template::transform(&preset,"display",&text)?);
+        displays.push(template::transform(&preset,"display",&turn.spoken())?);
     }
     let known:std::collections::BTreeMap<_,_>=w.facts.iter().filter(|(_,(_,f))|f.visible("player")).collect();
     Ok(json!({"save":save,"pending":save.pending(),"world":w,"player":known,"display":displays}))
@@ -192,6 +189,7 @@ fn dispatch(c:&Connection,a:&V)->Result<V>{
     let action=s(a,"action");
     match action{
         "list"=>db::list(c,false),
+        "search"=>db::search(c,s(a,"text")),
         "backup"=>db::list(c,true),
         "restore"=>db::restore(c,&a["backup"]),
         "put"=>db::put(c,a),

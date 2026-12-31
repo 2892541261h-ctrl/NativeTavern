@@ -104,16 +104,6 @@ internal fun ImportButton(vm: TavernModel, kind: String) {
     Action("导入",!vm.busy) { launcher.launch(arrayOf("*/*")) }
 }
 @Composable
-internal fun JsonEdit(vm: TavernModel,kind: String, item: JSONObject, dismiss: () -> Unit) {
-    val body = item.child("body").cloneJson()
-    val avatar = body.remove("_avatar_png")
-    EditTextDialog("编辑 JSON · 保留未知字段",body.toString(2),dismiss) {
-        val updated = JSONObject(it)
-        if (avatar != null) updated.put("_avatar_png",avatar)
-        vm.put(kind,updated,item.str("id"))
-    }
-}
-@Composable
 internal fun Cards(vm: TavernModel) {
     var query by remember { mutableStateOf("") }
     var edit by remember { mutableStateOf<JSONObject?>(null) }
@@ -158,7 +148,7 @@ internal fun Cards(vm: TavernModel) {
         }
     }
     start?.let { Options(vm,it) { start = null } }
-    edit?.let { JsonEdit(vm,"card",it) { edit = null } }
+    edit?.let { LibraryEditor(vm,"card",it) { edit = null } }
 }
 @Composable
 internal fun Collection(vm: TavernModel, kind: String, label: String, example: JSONObject) {
@@ -172,7 +162,7 @@ internal fun Collection(vm: TavernModel, kind: String, label: String, example: J
             TextButton(onClick = { edit = item }) { Text(item.title() + " · 编辑") }
         }
     }
-    edit?.let { JsonEdit(vm,kind,it) { edit = null } }
+    edit?.let { LibraryEditor(vm,kind,it) { edit = null } }
 }
 @Composable
 private fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {

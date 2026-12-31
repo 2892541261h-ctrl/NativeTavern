@@ -25,6 +25,7 @@ internal fun Studio(vm: TavernModel) {
     var history by remember { mutableStateOf<JSONArray?>(null) }
     var correction by remember { mutableStateOf<JSONObject?>(null) }
     var memory by remember { mutableStateOf<JSONObject?>(null) }
+    var fact by remember { mutableStateOf<JSONObject?>(null) }
     var tab by remember { mutableIntStateOf(0) }
     Page {
         if (save.has("id")) {
@@ -45,7 +46,7 @@ internal fun Studio(vm: TavernModel) {
                     Action("预览请求") { vm.preview() }
                     if (vm.debug.isNotBlank()) SelectionContainer { Text(vm.debug,fontSize = 13.sp) }
                 }
-                1 -> Section("情节与关系","点击记忆可修改 text、locked、disabled 和 known。来源编号对应原始消息。") {
+                1 -> Section("情节与关系","点击记忆可纠错、锁定、禁用或调整知情范围。来源编号对应原始消息。") {
                     save.rows("turns").asReversed().forEach { t ->
                         val id = t.str("id")
                         Hint(id + if (t.optBoolean("hidden")) " · 隐藏" else "")
@@ -63,7 +64,23 @@ internal fun Studio(vm: TavernModel) {
                     }
                 }
                 2 -> Section("完整世界 · 含幕后事件","每条事实显示来源消息和知情范围。聊天抽屉只展示玩家已知信息。") {
-                    SelectionContainer { Text(world.child("facts").toString(2)) }
+                    val facts = world.child("facts")
+                    facts.keys().forEach { name ->
+                        val source = facts.getJSONArray(name)
+                        val value = source.getJSONObject(1)
+                        Text(name+" · "+value.str("kind"),fontWeight = FontWeight.Bold)
+                        Text(value.str("text"))
+                        Hint("来源 "+source.getString(0)+"\n知情者 "+value.getJSONArray("known").join(" · "))
+                        if (value.optBoolean("disabled")) Hint("已禁用")
+                        if (value.optBoolean("locked")) Hint("已锁定")
+                        Action("修正当前事实",save.rows("turns").any { !it.optBoolean("hidden") }) {
+                            fact = obj("key" to name,"value" to value)
+                        }
+                        HorizontalDivider()
+                    }
+                    Action("新增事实",save.rows("turns").any { !it.optBoolean("hidden") }) {
+                        fact = obj("key" to "","value" to obj("kind" to "事件","text" to "","known" to JSONArray()))
+                    }
                     Text("脚本变量",fontWeight = FontWeight.Bold)
                     SelectionContainer { Text(world.child("variables").toString(2)) }
                 }
@@ -92,8 +109,26 @@ internal fun Studio(vm: TavernModel) {
         },confirmButton = { TextButton(onClick = { history = null }) { Text("关闭") } })
     }
     memory?.let { m ->
-        EditTextDialog("纠正记忆",m.child("value").toString(2),{ memory = null }) {
-            vm.change("memory",m.put("value",JSONObject(it)))
+        ObjectEditor("纠正记忆",m.child("value"),{ memory = null },{ value ->
+            require(value.str("text").isNotBlank() && value.str("kind").isNotBlank()) { "请填写内容和类型" }
+            vm.change("memory",m.put("value",value))
+        }) { FactFields(it) }
+    }
+    fact?.let { item ->
+        var name by remember(item) { mutableStateOf(item.str("key")) }
+        ObjectEditor("修正当前事实",item.child("value"),{ fact = null },{ value ->
+            require(name.isNotBlank() && value.str("text").isNotBlank() && value.str("kind").isNotBlank()) {
+                "请填写名称、内容和类型"
+            }
+            val turn = save.rows("turns").last { !it.optBoolean("hidden") }
+            val delta = turn.optJSONObject("correction")?.cloneJson()
+                ?: obj("facts" to JSONObject(),"memories" to JSONArray())
+            delta.getJSONObject("facts").put(name,value)
+            vm.change("correct",obj("turn" to turn.str("id"),"value" to delta))
+        }) {
+            if (item.str("key").isEmpty()) Field("事实名称",name) { next -> name = next }
+            else Text(name,style = MaterialTheme.typography.titleMedium)
+            FactFields(it)
         }
     }
     correction?.let { t ->

@@ -46,6 +46,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     var notice by mutableStateOf("")
     var page by mutableIntStateOf(0)
     var chat by mutableStateOf(false)
+    var focusTurn by mutableStateOf("")
     var debug by mutableStateOf("")
     var skipRequested by mutableStateOf(false)
     var grants by mutableStateOf(setOf<String>())
@@ -56,6 +57,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     fun entries(kind: String) = library.rows("library").filter { it.str("kind") == kind }
     fun entry(id: String) = library.rows("library").firstOrNull { it.str("id") == id } ?: JSONObject()
     private suspend fun call(a: JSONObject) = withContext(Dispatchers.IO) { decode(core.call(a.toString())) }
+    suspend fun search(text: String): JSONObject {
+        if (text.isBlank()) return JSONObject()
+        delay(150)
+        return call(obj("action" to "search","text" to text)) as JSONObject
+    }
     private suspend fun refresh() { library = call(obj("action" to "list")) as JSONObject }
     private fun request(action: String) = obj("action" to action, "id" to save.str("id"),
         "revision" to save.optLong("revision"))
@@ -88,18 +94,23 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         if (kind == "connection" && secret != null) withContext(Dispatchers.IO) { vault.write(result.str("id"), body.str("url"), secret) }
         if (kind == "card") revoke(id)
         refresh()
+        if (kind == "preset" && id.isNotEmpty() && id == save.str("preset")) {
+            activate(call(request("open")) as JSONObject)
+        }
+        debug = ""
         notice = "已保存"
     }
     private fun activate(view: JSONObject) {
         if (save.str("id") != view.child("save").str("id")) {
-            queued = ""; draft = ""; debug = ""
+            queued = ""; draft = ""; focusTurn = ""
         }
         session = view
         lastEvent = ""
         debug = ""
     }
-    fun open(id: String) = task {
+    fun open(id: String, focus: String = "") = task {
         activate(call(obj("action" to "open","id" to id)) as JSONObject)
+        focusTurn = focus
         chat = true; page = 0
     }
     fun create(options: JSONObject) = task {
@@ -140,6 +151,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     private suspend fun simulateAll() {
         while (pending) {
             try { generate("simulate") }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (!skipRequested) throw e
                 activate(call(request("skip")) as JSONObject)

@@ -103,7 +103,7 @@ internal fun ScriptPanel(vm: TavernModel) {
     val origins = List(requested.length()) { site(requested.optString(it)) }.filterNotNull().toSet()
     val allowed = origins.filter { vm.authorized(it) }.toSet()
     val enabled = vm.authorized("run")
-    Section("互动面板","脚本仅在本页运行。授权仅本次应用会话有效。") {
+    Section("互动面板","脚本仅在展开面板时运行。授权仅本次应用会话有效。") {
         if (panel.isBlank()) { Hint("此卡没有可用面板"); return@Section }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             Hint("当前 WebView 不支持安全消息通道，请更新后重试。"); return@Section

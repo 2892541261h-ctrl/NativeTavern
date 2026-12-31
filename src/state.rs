@@ -67,6 +67,11 @@ impl Turn {
             bookmark:false, delta:None, skipped:false, patch:V::Null,hits:vec![],correction:None,script:V::Null }
     }
     pub fn text(&self) -> &str { &self.choices[self.selected] }
+    pub fn spoken(&self)->String {
+        if self.role=="assistant"{
+            extract_patch(self.text()).map(|p|p.0).unwrap_or_else(|_|self.text().into())
+        }else{self.text().into()}
+    }
     pub fn pending(&self) -> bool {
         self.role=="assistant" && !self.hidden && !self.skipped && self.delta.is_none()
     }
