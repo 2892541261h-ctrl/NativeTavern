@@ -61,6 +61,7 @@ pub fn evaluate(
     let counter = tokens::Counter::for_preset(p);
     let mut trace = vec![];
     let mut rejected = BTreeMap::new();
+    let mut invalid = BTreeSet::new();
     let history: Vec<_> = save.turns.iter().filter(|t| !t.hidden).collect();
     let rounds: Vec<_> = history.iter().filter(|t| t.role == "assistant").collect();
     let mut entries = vec![];
@@ -108,7 +109,7 @@ pub fn evaluate(
         let before = selected.len();
         for (id, e, book) in &entries {
             let group = field(e, "group").as_str().unwrap_or("");
-            if selected.contains(id) {
+            if selected.contains(id) || invalid.contains(id) {
                 continue;
             }
             if !group.is_empty() && group.split(',').any(|g| groups.contains(g.trim())) {
@@ -196,13 +197,12 @@ pub fn evaluate(
                 rejected.insert(id, "概率未命中");
                 continue;
             }
-            let content = js::apply(
-                p,
-                "lore",
-                "lore",
-                0,
-                &template::render(s(e, "content"), vars)?,
-            )?;
+            let Ok(rendered) = template::render(s(e, "content"), vars) else {
+                invalid.insert(id);
+                rejected.insert(id, "条目模板不受支持或超出限制，已跳过");
+                continue;
+            };
+            let content = js::apply(p, "lore", "lore", 0, &rendered)?;
             let len = counter.count(&content);
             if len == 0 || len > left {
                 rejected.insert(id, "内容为空或超出预算");

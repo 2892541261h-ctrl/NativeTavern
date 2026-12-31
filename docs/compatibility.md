@@ -12,7 +12,7 @@
 | 世界书插入 | 0/1 角色前后，2/3 映射到后置指令前后，4 历史深度，5/6 示例前后，支持角色、递归开关、粘性、冷却、延迟及预算 | 默认递归上限 8 轮。计时按可见助手轮次。没有独立作者注释或任意扩展插槽 |
 | 预设 | prompts、prompt_order 常用标记、temperature、top_p、max_tokens、频率和存在惩罚 | 可用 modules 调整顺序、role、depth、enabled、text。专有采样器和部分标记未适配 |
 | 独立、卡内及预设正则 | QuickJS 的 RegExp、捕获组、替换、trimStrings、placement、markdownOnly、promptOnly、minDepth、maxDepth。支持原生 stage、find、replace | 输入 1、输出 2、命令 3、世界书 5。尚无独立推理文本通道。受执行时间和内存限制，显示失败则回退正文 |
-| 宏与 EJS | char、user、变量路径、getvar、random、pick、roll、newline、space、noop 和自定义宏。EJS 支持输出、if/else、for of | 不执行任意模板 JS。getglobalvar 只查当前上下文，不访问其他存档 |
+| 宏与 EJS | char、user、变量路径、getvar、random、pick、roll、newline、space、noop 和自定义宏。EJS 支持输出、if/else、for of | 不执行任意模板 JS。世界书模板解析失败会跳过该条，预览列出原因。getglobalvar 只查当前上下文，不访问其他存档 |
 | MVU | variables 初值，UpdateVariable 和可选 JSONPatch 标签中的 RFC 6902 数组 | 每条最多 128 项，变量上限 256 KiB。不执行旧式 _.set 脚本或外部 MVU 模块 |
 | 快速回复和 STscript | qrList 或数组，手动点击。支持 /setvar、/getvar、/addvar、/incvar、/decvar、/echo、/pass、/input、/send、管道和 {{pipe}} | /send 仅写草稿。暂不支持后台触发器、闭包、复杂参数和插件命令 |
 

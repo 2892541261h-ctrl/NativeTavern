@@ -118,6 +118,36 @@ fn report(kind: &str, body: &V, format: &str, warnings: &V) -> V {
             ))
         }
     }
+    if matches!(kind, "card" | "book") {
+        let entries = if kind == "card" {
+            &d["character_book"]["entries"]
+        } else {
+            &body["entries"]
+        };
+        let rows: Vec<_> = if let Some(map) = entries.as_object() {
+            map.values().collect()
+        } else {
+            arr(entries).iter().collect()
+        };
+        let mut unsupported = vec![];
+        for (n, row) in rows.iter().enumerate() {
+            let content = s(row, "content");
+            if content.contains("<%") && template::render(content, &object()).is_err() {
+                unsupported.push((n + 1).to_string());
+            }
+        }
+        if !unsupported.is_empty() {
+            notes.push(json!(format!(
+                "世界书中有 {} 条模板未通过空变量预检，运行时解析失败将跳过。前 10 个条目序号为 {}",
+                unsupported.len(),
+                unsupported
+                    .into_iter()
+                    .take(10)
+                    .collect::<Vec<_>>()
+                    .join("、")
+            )));
+        }
+    }
     if format == "charx" {
         notes.push(json!("已归档资源包，资源随 CHARX 导出，不自动加载外部资源"))
     }

@@ -587,3 +587,22 @@ fn lore_js_keys_and_example_positions() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn unsupported_lore_template_is_reported_without_blocking_other_entries() -> Result<()> {
+    let (app, save) = fixture();
+    let book = json!({"entries":[{"constant":true,"content":"<% const complex = function () {} %>raw"},{"constant":true,"content":"visible"}]});
+    app.transaction(|c| {
+        let report = dispatch(
+            c,
+            &json!({"action":"inspect","kind":"book","bytes":STANDARD.encode(book.to_string())}),
+        )?;
+        assert!(report.to_string().contains("预检"));
+        let (hits, rejected) = lore::evaluate(&save, [&book, &V::Null], 100, &object(), &object())?;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["content"], "visible");
+        assert_eq!(rejected.len(), 1);
+        assert_eq!(rejected[0]["id"], "0:0");
+        Ok(())
+    })
+}

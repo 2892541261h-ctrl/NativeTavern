@@ -45,6 +45,18 @@ fn render_inner(input: &str, vars: &V, depth: usize, steps: &mut usize) -> Resul
         let (op, after) = tail.split_once("%>").ok_or("模板未闭合")?;
         rest = after;
         let op = op.trim();
+        let op = if let Some(tag) = op.strip_suffix('-') {
+            rest = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+                .unwrap_or(rest);
+            tag.trim_end()
+        } else {
+            op
+        };
+        if op.starts_with('#') {
+            continue;
+        }
         if let Some(key) = op.strip_prefix('=').or_else(|| op.strip_prefix('-')) {
             out.push_str(&show(lookup(vars, key)));
         } else if op.starts_with("if") || op.starts_with("for") {
