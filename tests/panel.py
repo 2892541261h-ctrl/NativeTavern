@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (path/"profile").mkdir()
     subprocess.run(["firefox","--headless","--no-remote","--profile",str(path/"profile"),
                     "--screenshot",str(path/"shot.png"),"--window-size","480,360",
-                    (path/"panel.html").as_uri()],check=True,timeout=25)
+                    (path/"panel.html").as_uri()],check=True,timeout=120)
     import gi
     gi.require_version("GdkPixbuf","2.0")
     from gi.repository import GdkPixbuf

@@ -192,3 +192,89 @@ fn cancelled_generation_does_not_commit() {
         1
     );
 }
+
+#[test]
+fn continuation_merges_variable_blocks_in_order() {
+    let (visible, patch) = extract_patch(r#"甲<UpdateVariable>[{"op":"add","path":"/a","value":1}]</UpdateVariable>乙<UpdateVariable><JSONPatch>[{"op":"replace","path":"/a","value":2}]</JSONPatch></UpdateVariable>丙"#).unwrap();
+    assert_eq!(visible, "甲乙丙");
+    let mut variables = object();
+    patch_variables(&mut variables, &patch).unwrap();
+    assert_eq!(variables["a"], 2);
+    assert!(extract_patch("坏数据<UpdateVariable>null</UpdateVariable>").is_err());
+}
+
+#[test]
+fn interrupted_story_reopens_and_recomputes_history() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("nt-{}.sqlite", uid()));
+    let (seed, save) = fixture();
+    let archive = seed.transaction(|c| db::list(c, true))?;
+    let name = path.to_string_lossy().into_owned();
+    let app = Tavern::new(name.clone());
+    app.transaction(|c| db::restore(c, &archive))?;
+    let request = |action: &str, revision: i64| json!({"id":save.id,"revision":revision,"action":action,"text":"钥匙"});
+    let sent = app.run(&request("send", 1), "", &|_| {})?;
+    let turn = &sent["save"]["turns"][2]["id"];
+    drop(app);
+    let app = Tavern::new(name);
+    assert_eq!(
+        app.transaction(|c| db::load(c, &save.id))?.pending(),
+        Some(2)
+    );
+    let mut bad = request("simulate", 2);
+    bad["connection"] = json!("missing");
+    assert!(app.run(&bad, "", &|_| {}).is_err());
+    let before = app.run(&request("simulate", 2), "", &|_| {})?;
+    assert!(!before["player"]["铜钥匙"].is_null());
+    let mut edit = request("edit", 3);
+    edit["turn"] = turn.clone();
+    edit["text"] = json!("她把钥匙锁进抽屉。");
+    let edited = app.transaction(|c| dispatch(c, &edit))?;
+    assert!(edited["player"]["铜钥匙"].is_null());
+    let after = app.run(&request("simulate", 4), "", &|_| {})?;
+    assert!(after["player"]["铜钥匙"].is_null());
+    assert!(!after["world"].to_string().contains("玩家持有铜钥匙"));
+    let mut hide = request("hide", 5);
+    hide["turn"] = turn.clone();
+    let hidden = app.transaction(|c| dispatch(c, &hide))?;
+    assert!(hidden["world"]["memories"].as_array().unwrap().is_empty());
+    assert_eq!(app.transaction(|c| db::search(c, "锁进抽屉"))?, object());
+    let mut rollback = request("rollback", 6);
+    rollback["target"] = json!(3);
+    let restored = app.transaction(|c| dispatch(c, &rollback))?;
+    assert_eq!(restored["world"], before["world"]);
+    drop(app);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn incomplete_archive_cannot_erase_history() -> Result<()> {
+    let (app, save) = fixture();
+    let original = app.transaction(|c| db::list(c, true))?;
+    let mut archive = original.clone();
+    archive["events"] = V::Null;
+    assert!(app.transaction(|c| db::restore(c, &archive)).is_err());
+    archive = original.clone();
+    archive["events"][save.id.as_str()][0]["patch"][0]["value"]["name"] = json!("不同版本");
+    assert!(app.transaction(|c| db::restore(c, &archive)).is_err());
+    assert_eq!(app.transaction(|c| db::list(c, true))?, original);
+    Ok(())
+}
+
+#[test]
+fn disabled_recollections_are_not_sent_to_either_model() -> Result<()> {
+    let (app, mut save) = fixture();
+    let mut d = key_delta();
+    d.memories[0].disabled = true;
+    d.facts.get_mut("铜钥匙").unwrap().disabled = true;
+    save.turns[0].delta = Some(d);
+    app.transaction(|c| {
+        assert!(!prompt::simulation(c, &save)?
+            .to_string()
+            .contains("玩家持有铜钥匙"));
+        assert!(!prompt::preview(c, &save)?
+            .to_string()
+            .contains("玩家持有铜钥匙"));
+        Ok(())
+    })
+}

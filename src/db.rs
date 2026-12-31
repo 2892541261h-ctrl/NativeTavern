@@ -256,7 +256,11 @@ pub fn list(c: &Connection, backup: bool) -> Result<V> {
     Ok(json!({"format":"NativeTavern/1","library":lib,"saves":saves,"events":logs}))
 }
 pub fn restore(c: &Connection, b: &V) -> Result<V> {
-    if b["format"] != "NativeTavern/1" || !b["library"].is_array() || !b["saves"].is_array() {
+    if !b["events"].is_object()
+        || b["format"] != "NativeTavern/1"
+        || !b["library"].is_array()
+        || !b["saves"].is_array()
+    {
         return Err("备份格式错误".into());
     }
     c.execute_batch("DELETE FROM library; DELETE FROM saves; DELETE FROM recall;")?;
@@ -268,15 +272,25 @@ pub fn restore(c: &Connection, b: &V) -> Result<V> {
         }
     }
     for item in arr(&b["saves"]).iter().rev() {
-        let mut save: Save = serde_json::from_value(item.clone())?;
+        let save: Save = serde_json::from_value(item.clone())?;
         if get(c, &save.card, "card")? == object() {
             return Err("缺少角色卡".into());
         }
         save.validate()?;
-        if b["events"].is_null() {
-            save.revision = 0;
-            persist(c, &mut save, "restore")?;
-            continue;
+        for (id, kind) in [
+            (&save.persona, "persona"),
+            (&save.preset, "preset"),
+            (&save.book, "book"),
+        ] {
+            if !id.is_empty()
+                && !c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM library WHERE id=? AND kind=?)",
+                    params![id, kind],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Err("备份缺少引用的资料".into());
+            }
         }
         let events = arr(&b["events"][save.id.as_str()]);
         if events.is_empty() || events.len() as i64 != save.revision {

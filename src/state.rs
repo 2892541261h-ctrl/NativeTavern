@@ -176,18 +176,29 @@ pub fn patch_variables(vars: &mut V, patch: &V) -> Result<()> {
     Ok(())
 }
 pub fn extract_patch(text: &str) -> Result<(String, V)> {
-    let Some((body, tail)) = text.split_once("<UpdateVariable>") else {
-        return Ok((text.into(), V::Null));
-    };
-    let (raw, end) = tail
-        .split_once("</UpdateVariable>")
-        .ok_or("变量标签未闭合")?;
-    let raw = if let Some((_, p)) = raw.split_once("<JSONPatch>") {
-        p.split_once("</JSONPatch>").ok_or("JSONPatch 未闭合")?.0
-    } else {
-        raw
-    };
-    Ok((format!("{body}{end}"), serde_json::from_str(raw.trim())?))
+    let mut visible = String::new();
+    let mut rest = text;
+    let mut patches = Vec::new();
+    let mut found = false;
+    while let Some((body, tail)) = rest.split_once("<UpdateVariable>") {
+        found = true;
+        visible.push_str(body);
+        let (raw, end) = tail
+            .split_once("</UpdateVariable>")
+            .ok_or("变量标签未闭合")?;
+        let raw = if let Some((_, p)) = raw.split_once("<JSONPatch>") {
+            p.split_once("</JSONPatch>").ok_or("JSONPatch 未闭合")?.0
+        } else {
+            raw
+        };
+        patches.extend(serde_json::from_str::<Vec<V>>(raw.trim())?);
+        if patches.len() > 128 {
+            return Err("单条消息的变量操作超过限制".into());
+        }
+        rest = end;
+    }
+    visible.push_str(rest);
+    Ok((visible, if found { V::Array(patches) } else { V::Null }))
 }
 impl Save {
     pub fn new(a: &V, data: &V) -> Result<Self> {

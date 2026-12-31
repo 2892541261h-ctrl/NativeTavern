@@ -28,3 +28,22 @@ class PolicyTest {
         assertEquals(1,panel.getJSONObject("variables").getInt("lamp"))
     }
 }
+
+@RunWith(AndroidJUnit4::class)
+class VaultTest {
+    @Test fun keyIsBoundToConnectionAndEndpoint() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val vault = Vault(context)
+        val id = java.util.UUID.randomUUID().toString()
+        val endpoint = "https://example.org/v1"
+        try {
+            vault.write(id, endpoint, "test-only")
+            assertEquals("test-only", Vault(context).read(id, endpoint))
+            assertEquals("", vault.read("other-$id", endpoint))
+            assertTrue(runCatching { vault.read(id, "https://example.net/v1") }.isFailure)
+        } finally {
+            vault.write(id, endpoint, "")
+        }
+        assertEquals("", vault.read(id, endpoint))
+    }
+}
