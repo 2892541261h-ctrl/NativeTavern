@@ -1,202 +1,327 @@
 use crate::*;
-use rusqlite::{params,Connection,OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeSet;
-pub fn open(path:&str)->Result<Connection>{
-    let c=Connection::open(path)?;
+pub fn open(path: &str) -> Result<Connection> {
+    let c = Connection::open(path)?;
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-    let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0))?;
-    let migrations=[include_str!("../migrations/001.sql"),include_str!("../migrations/002.sql")];
-    if version<0 || version as usize>migrations.len(){
-        return Err("需要更新应用才能读取数据库".into())
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let migrations = [
+        include_str!("../migrations/001.sql"),
+        include_str!("../migrations/002.sql"),
+    ];
+    if version < 0 || version as usize > migrations.len() {
+        return Err("需要更新应用才能读取数据库".into());
     }
-    let tx=c.unchecked_transaction()?;
-    for sql in migrations.iter().skip(version as usize){tx.execute_batch(sql)?}
+    let tx = c.unchecked_transaction()?;
+    for sql in migrations.iter().skip(version as usize) {
+        tx.execute_batch(sql)?
+    }
     tx.commit()?;
     Ok(c)
 }
-pub fn get(c:&Connection,id:&str,kind:&str)->Result<V>{
-    if id.is_empty(){return Ok(object())}
-    let raw:Option<String>=c.query_row("SELECT body FROM library WHERE id=? AND kind=?",[id,kind],|r|r.get(0)).optional()?;
+pub fn get(c: &Connection, id: &str, kind: &str) -> Result<V> {
+    if id.is_empty() {
+        return Ok(object());
+    }
+    let raw: Option<String> = c
+        .query_row(
+            "SELECT body FROM library WHERE id=? AND kind=?",
+            [id, kind],
+            |r| r.get(0),
+        )
+        .optional()?;
     Ok(serde_json::from_str(raw.as_deref().unwrap_or("{}"))?)
 }
-pub fn put(c:&Connection,a:&V)->Result<V>{
-    let (body,report)=import::parse(a)?;
-    let kind=s(a,"kind");
-    let id=if kind=="settings" {"settings".into()}else if s(a,"id").is_empty(){uid()}else{s(a,"id").to_owned()};
-    let n=c.execute("INSERT INTO library(id,kind,body) VALUES(?,?,?)
+pub fn put(c: &Connection, a: &V) -> Result<V> {
+    let (body, report) = import::parse(a)?;
+    let kind = s(a, "kind");
+    let id = if kind == "settings" {
+        "settings".into()
+    } else if s(a, "id").is_empty() {
+        uid()
+    } else {
+        s(a, "id").to_owned()
+    };
+    let n = c.execute(
+        "INSERT INTO library(id,kind,body) VALUES(?,?,?)
         ON CONFLICT(id) DO UPDATE SET body=excluded.body WHERE library.kind=excluded.kind",
-        params![id,kind,body.to_string()])?;
-    if n==0{return Err("类型不匹配".into())}
+        params![id, kind, body.to_string()],
+    )?;
+    if n == 0 {
+        return Err("类型不匹配".into());
+    }
     Ok(json!({"id":id,"report":report}))
 }
-pub fn load(c:&Connection,id:&str)->Result<Save>{
-    let raw:String=c.query_row("SELECT body FROM saves WHERE id=?",[id],|r|r.get(0))?;
+pub fn load(c: &Connection, id: &str) -> Result<Save> {
+    let raw: String = c.query_row("SELECT body FROM saves WHERE id=?", [id], |r| r.get(0))?;
     Ok(serde_json::from_str(&raw)?)
 }
-pub fn search_terms(text:&str)->String {
-    let mut tokens=BTreeSet::new();
-    for word in text.split(|c:char|!c.is_alphanumeric()) {
-        if word.is_empty(){continue}
-        if word.is_ascii(){tokens.insert(word.to_lowercase());}
-        else {for c in word.chars(){tokens.insert(c.to_string());}}
+pub fn search_terms(text: &str) -> String {
+    let mut tokens = BTreeSet::new();
+    for word in text.split(|c: char| !c.is_alphanumeric()) {
+        if word.is_empty() {
+            continue;
+        }
+        if word.is_ascii() {
+            tokens.insert(word.to_lowercase());
+        } else {
+            for c in word.chars() {
+                tokens.insert(c.to_string());
+            }
+        }
     }
     tokens.into_iter().take(128).collect::<Vec<_>>().join(" ")
 }
-pub fn recall(c:&Connection,id:&str,text:&str)->Result<BTreeSet<String>> {
-    let q=search_terms(text).split_whitespace().map(|x|format!("\"{x}\"")).collect::<Vec<_>>().join(" OR ");
-    if q.is_empty(){return Ok(BTreeSet::new())}
-    let mut stmt=c.prepare("SELECT source FROM recall WHERE save_id=? AND recall MATCH ? ORDER BY rank LIMIT 100")?;
-    let rows=stmt.query_map([id,&q],|r|r.get(0))?;
+pub fn recall(c: &Connection, id: &str, text: &str) -> Result<BTreeSet<String>> {
+    let q = search_terms(text)
+        .split_whitespace()
+        .map(|x| format!("\"{x}\""))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    if q.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let mut stmt = c.prepare(
+        "SELECT source FROM recall WHERE save_id=? AND recall MATCH ? ORDER BY rank LIMIT 100",
+    )?;
+    let rows = stmt.query_map([id, &q], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
-pub fn search(c:&Connection,query:&str)->Result<V>{
-    let mut matches=object();
-    let query=query.trim();
-    if query.is_empty(){return Ok(matches)}
-    let (sql,arg)=if query.chars().count()<3{
+pub fn search(c: &Connection, query: &str) -> Result<V> {
+    let mut matches = object();
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(matches);
+    }
+    let (sql, arg) = if query.chars().count() < 3 {
         ("SELECT save_id,turn_id,content FROM story_search WHERE instr(lower(content),lower(?1))>0 ORDER BY rowid DESC",query.to_owned())
-    }else{
-        (include_str!("search.sql"),format!("\"{}\"",query.replace('"',"\"\"")))
+    } else {
+        (
+            include_str!("search.sql"),
+            format!("\"{}\"", query.replace('"', "\"\"")),
+        )
     };
-    let mut stmt=c.prepare(sql)?;
-    let mut rows=stmt.query([arg])?;
-    while let Some(row)=rows.next()?{
-        let id:String=row.get(0)?;
-        if matches.get(id.as_str()).is_some(){continue}
-        let text:String=row.get(2)?;
-        let start=text.to_lowercase().find(&query.to_lowercase()).unwrap_or_default();
-        let chars=text.char_indices().take_while(|(offset,_)|*offset<start).count();
-        let snippet:String=text.chars().skip(chars.saturating_sub(18)).take(76).collect();
-        matches[id.as_str()]=json!({"turn":row.get::<_,String>(1)?,"snippet":snippet});
+    let mut stmt = c.prepare(sql)?;
+    let mut rows = stmt.query([arg])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        if matches.get(id.as_str()).is_some() {
+            continue;
+        }
+        let text: String = row.get(2)?;
+        let start = text
+            .to_lowercase()
+            .find(&query.to_lowercase())
+            .unwrap_or_default();
+        let chars = text
+            .char_indices()
+            .take_while(|(offset, _)| *offset < start)
+            .count();
+        let snippet: String = text
+            .chars()
+            .skip(chars.saturating_sub(18))
+            .take(76)
+            .collect();
+        matches[id.as_str()] = json!({"turn":row.get::<_,String>(1)?,"snippet":snippet});
     }
     Ok(matches)
 }
-fn index(c:&Connection,save:&Save)->Result<()>{
-    c.execute("DELETE FROM story_search WHERE save_id=?",[&save.id])?;
-    let mut messages=c.prepare("INSERT INTO story_search(save_id,turn_id,content) VALUES(?,?,?)")?;
-    for t in save.turns.iter().filter(|t|!t.hidden){
-        messages.execute(params![save.id,t.id,t.spoken()])?;
+fn index(c: &Connection, save: &Save) -> Result<()> {
+    c.execute("DELETE FROM story_search WHERE save_id=?", [&save.id])?;
+    let mut messages =
+        c.prepare("INSERT INTO story_search(save_id,turn_id,content) VALUES(?,?,?)")?;
+    for t in save.turns.iter().filter(|t| !t.hidden) {
+        messages.execute(params![save.id, t.id, t.spoken()])?;
     }
-    c.execute("DELETE FROM recall WHERE save_id=?",[&save.id])?;
-    let w=save.world()?;
-    let mut stmt=c.prepare("INSERT INTO recall(save_id,source,content) VALUES(?,?,?)")?;
-    for (id,f) in w.memories.iter().chain(w.facts.values()) {
-        if !f.disabled{stmt.execute(params![save.id,id,search_terms(&f.text)])?;}
+    c.execute("DELETE FROM recall WHERE save_id=?", [&save.id])?;
+    let w = save.world()?;
+    let mut stmt = c.prepare("INSERT INTO recall(save_id,source,content) VALUES(?,?,?)")?;
+    for (id, f) in w.memories.iter().chain(w.facts.values()) {
+        if !f.disabled {
+            stmt.execute(params![save.id, id, search_terms(&f.text)])?;
+        }
     }
     Ok(())
 }
-pub fn persist(c:&Connection,save:&mut Save,action:&str)->Result<()> {
+pub fn persist(c: &Connection, save: &mut Save, action: &str) -> Result<()> {
     save.validate()?;
-    let old=save.revision;
-    let previous=if old>0{Some(load(c,&save.id)?)}else{None};
-    save.revision+=1;
-    let raw=serde_json::to_string(save)?;
-    if old==0 {
-        c.execute("INSERT INTO saves VALUES(?,?,?,unixepoch())",params![save.id,save.revision,raw])?;
-    }else if c.execute("UPDATE saves SET revision=?,body=?,updated=unixepoch() WHERE id=? AND revision=?",
-        params![save.revision,raw,save.id,old])?!=1{return Err("旧版本结果已丢弃".into())}
-    let patch=json_patch::diff(&serde_json::to_value(previous)?,&serde_json::to_value(&*save)?);
-    c.execute("INSERT INTO events(save_id,revision,action,payload) VALUES(?,?,?,?)",
-        params![save.id,save.revision,action,serde_json::to_string(&patch)?])?;
-    if old==0 || save.revision%10==0{
-        c.execute("INSERT INTO snapshots VALUES(?,?,?)",params![save.id,save.revision,raw])?;
+    let old = save.revision;
+    let previous = if old > 0 {
+        Some(load(c, &save.id)?)
+    } else {
+        None
+    };
+    save.revision += 1;
+    let raw = serde_json::to_string(save)?;
+    if old == 0 {
+        c.execute(
+            "INSERT INTO saves VALUES(?,?,?,unixepoch())",
+            params![save.id, save.revision, raw],
+        )?;
+    } else if c.execute(
+        "UPDATE saves SET revision=?,body=?,updated=unixepoch() WHERE id=? AND revision=?",
+        params![save.revision, raw, save.id, old],
+    )? != 1
+    {
+        return Err("旧版本结果已丢弃".into());
     }
-    index(c,save)?;
+    let patch = json_patch::diff(
+        &serde_json::to_value(previous)?,
+        &serde_json::to_value(&*save)?,
+    );
+    c.execute(
+        "INSERT INTO events(save_id,revision,action,payload) VALUES(?,?,?,?)",
+        params![
+            save.id,
+            save.revision,
+            action,
+            serde_json::to_string(&patch)?
+        ],
+    )?;
+    if old == 0 || save.revision % 10 == 0 {
+        c.execute(
+            "INSERT INTO snapshots VALUES(?,?,?)",
+            params![save.id, save.revision, raw],
+        )?;
+    }
+    index(c, save)?;
     Ok(())
 }
-pub fn history(c:&Connection,id:&str)->Result<V>{
-    let mut st=c.prepare("SELECT revision,action FROM events WHERE save_id=? ORDER BY revision DESC")?;
-    let rows=st.query_map([id],|r|Ok(json!({"revision":r.get::<_,i64>(0)?,"action":r.get::<_,String>(1)?})))?;
+pub fn history(c: &Connection, id: &str) -> Result<V> {
+    let mut st =
+        c.prepare("SELECT revision,action FROM events WHERE save_id=? ORDER BY revision DESC")?;
+    let rows = st.query_map([id], |r| {
+        Ok(json!({"revision":r.get::<_,i64>(0)?,"action":r.get::<_,String>(1)?}))
+    })?;
     Ok(V::Array(rows.collect::<rusqlite::Result<_>>()?))
 }
-pub fn replay(c:&Connection,id:&str,n:i64)->Result<Save>{
+pub fn replay(c: &Connection, id: &str, n: i64) -> Result<Save> {
     let (start,raw):(i64,String)=c.query_row("SELECT revision,body FROM snapshots WHERE save_id=? AND revision<=? ORDER BY revision DESC LIMIT 1",
         params![id,n],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let mut body:V=serde_json::from_str(&raw)?;
+    let mut body: V = serde_json::from_str(&raw)?;
     let mut st=c.prepare("SELECT payload FROM events WHERE save_id=? AND revision>? AND revision<=? ORDER BY revision")?;
-    let rows=st.query_map(params![id,start,n],|r|r.get::<_,String>(0))?;
-    for row in rows {json_patch::patch(&mut body,&serde_json::from_str::<json_patch::Patch>(&row?)?)?}
-    let save:Save=serde_json::from_value(body)?;
-    if save.revision!=n || save.id!=id{return Err("历史不完整".into())}
+    let rows = st.query_map(params![id, start, n], |r| r.get::<_, String>(0))?;
+    for row in rows {
+        json_patch::patch(
+            &mut body,
+            &serde_json::from_str::<json_patch::Patch>(&row?)?,
+        )?
+    }
+    let save: Save = serde_json::from_value(body)?;
+    if save.revision != n || save.id != id {
+        return Err("历史不完整".into());
+    }
     save.validate()?;
     Ok(save)
 }
-pub fn list(c:&Connection,backup:bool)->Result<V>{
-    let mut lib=vec![];
-    let mut saves=vec![];
-    let mut logs=object();
-    let mut st=c.prepare("SELECT id,kind,body FROM library ORDER BY rowid DESC")?;
-    let mut rows=st.query([])?;
-    while let Some(r)=rows.next()? {
-        let body:V=serde_json::from_str(&r.get::<_,String>(2)?)?;
+pub fn list(c: &Connection, backup: bool) -> Result<V> {
+    let mut lib = vec![];
+    let mut saves = vec![];
+    let mut logs = object();
+    let mut st = c.prepare("SELECT id,kind,body FROM library ORDER BY rowid DESC")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let body: V = serde_json::from_str(&r.get::<_, String>(2)?)?;
         lib.push(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"body":body}));
     }
-    let mut st=c.prepare("SELECT body FROM saves ORDER BY updated DESC,rowid DESC")?;
-    let mut rows=st.query([])?;
-    while let Some(r)=rows.next()? {
-        let save:Save=serde_json::from_str(&r.get::<_,String>(0)?)?;
+    let mut st = c.prepare("SELECT body FROM saves ORDER BY updated DESC,rowid DESC")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let save: Save = serde_json::from_str(&r.get::<_, String>(0)?)?;
         if backup {
-            let mut st=c.prepare("SELECT revision,action,payload FROM events WHERE save_id=? ORDER BY revision")?;
-            let mut events=vec![];
-            let mut log=st.query([&save.id])?;
-            while let Some(row)=log.next()? {
-                let patch:V=serde_json::from_str(&row.get::<_,String>(2)?)?;
+            let mut st = c.prepare(
+                "SELECT revision,action,payload FROM events WHERE save_id=? ORDER BY revision",
+            )?;
+            let mut events = vec![];
+            let mut log = st.query([&save.id])?;
+            while let Some(row) = log.next()? {
+                let patch: V = serde_json::from_str(&row.get::<_, String>(2)?)?;
                 events.push(json!({"revision":row.get::<_,i64>(0)?,"action":row.get::<_,String>(1)?,"patch":patch}));
             }
-            logs[save.id.as_str()]=V::Array(events);
+            logs[save.id.as_str()] = V::Array(events);
             saves.push(serde_json::to_value(save)?)
-        }else{
-            let last=save.turns.iter().rev().find(|t|!t.hidden).map(|t|t.spoken().chars().take(72).collect::<String>());
-            saves.push(json!({"id":save.id,"name":save.name,"favorite":save.favorite,"card":save.card,
-                "count":save.turns.len(),"last":last,"pending":save.pending().is_some()}));
+        } else {
+            let last = save
+                .turns
+                .iter()
+                .rev()
+                .find(|t| !t.hidden)
+                .map(|t| t.spoken().chars().take(72).collect::<String>());
+            saves.push(
+                json!({"id":save.id,"name":save.name,"favorite":save.favorite,"card":save.card,
+                "count":save.turns.len(),"last":last,"pending":save.pending().is_some()}),
+            );
         }
     }
     Ok(json!({"format":"NativeTavern/1","library":lib,"saves":saves,"events":logs}))
 }
-pub fn restore(c:&Connection,b:&V)->Result<V>{
-    if b["format"]!="NativeTavern/1" || !b["library"].is_array() || !b["saves"].is_array(){
-        return Err("备份格式错误".into())
+pub fn restore(c: &Connection, b: &V) -> Result<V> {
+    if b["format"] != "NativeTavern/1" || !b["library"].is_array() || !b["saves"].is_array() {
+        return Err("备份格式错误".into());
     }
     c.execute_batch("DELETE FROM library; DELETE FROM saves; DELETE FROM recall;")?;
-    let mut ids=BTreeSet::new();
+    let mut ids = BTreeSet::new();
     for item in arr(&b["library"]).iter().rev() {
-        let id=nonempty(item,"id")?;
-        if !ids.insert(id.clone()) || put(c,item)?["id"]!=id{return Err("资料编号冲突".into())}
+        let id = nonempty(item, "id")?;
+        if !ids.insert(id.clone()) || put(c, item)?["id"] != id {
+            return Err("资料编号冲突".into());
+        }
     }
     for item in arr(&b["saves"]).iter().rev() {
-        let mut save:Save=serde_json::from_value(item.clone())?;
-        if get(c,&save.card,"card")?==object(){return Err("缺少角色卡".into())}
+        let mut save: Save = serde_json::from_value(item.clone())?;
+        if get(c, &save.card, "card")? == object() {
+            return Err("缺少角色卡".into());
+        }
         save.validate()?;
-        if b["events"].is_null(){
-            save.revision=0;
-            persist(c,&mut save,"restore")?;
-            continue
+        if b["events"].is_null() {
+            save.revision = 0;
+            persist(c, &mut save, "restore")?;
+            continue;
         }
-        let events=arr(&b["events"][save.id.as_str()]);
-        if events.is_empty() || events.len() as i64!=save.revision {return Err("缺少历史记录".into())}
-        c.execute("INSERT INTO saves VALUES(?,?,?,unixepoch())",
-            params![save.id,save.revision,serde_json::to_string(&save)?])?;
-        let mut current=V::Null;
-        for (i,event) in events.iter().enumerate(){
-            let n=i as i64+1;
-            let patch=&event["patch"];
+        let events = arr(&b["events"][save.id.as_str()]);
+        if events.is_empty() || events.len() as i64 != save.revision {
+            return Err("缺少历史记录".into());
+        }
+        c.execute(
+            "INSERT INTO saves VALUES(?,?,?,unixepoch())",
+            params![save.id, save.revision, serde_json::to_string(&save)?],
+        )?;
+        let mut current = V::Null;
+        for (i, event) in events.iter().enumerate() {
+            let n = i as i64 + 1;
+            let patch = &event["patch"];
             // Only operations produced by json_patch::diff are accepted from archives.
-            if event["revision"].as_i64()!=Some(n) || !patch.is_array() ||
-                arr(patch).iter().any(|op|!matches!(s(op,"op"),"add"|"replace"|"remove")){
-                return Err("历史事件无效".into())
+            if event["revision"].as_i64() != Some(n)
+                || !patch.is_array()
+                || arr(patch)
+                    .iter()
+                    .any(|op| !matches!(s(op, "op"), "add" | "replace" | "remove"))
+            {
+                return Err("历史事件无效".into());
             }
-            let ops:json_patch::Patch=serde_json::from_value(patch.clone())?;
-            json_patch::patch(&mut current,&ops)?;
-            if current["id"]!=save.id || current["card"]!=save.card ||
-                current["revision"].as_i64()!=Some(n){return Err("历史记录不匹配".into())}
-            c.execute("INSERT INTO events(save_id,revision,action,payload) VALUES(?,?,?,?)",
-                params![save.id,n,nonempty(event,"action")?,patch.to_string()])?;
-            if n==1 || n%10==0{
-                c.execute("INSERT INTO snapshots VALUES(?,?,?)",params![save.id,n,current.to_string()])?;
+            let ops: json_patch::Patch = serde_json::from_value(patch.clone())?;
+            json_patch::patch(&mut current, &ops)?;
+            if current["id"] != save.id
+                || current["card"] != save.card
+                || current["revision"].as_i64() != Some(n)
+            {
+                return Err("历史记录不匹配".into());
+            }
+            c.execute(
+                "INSERT INTO events(save_id,revision,action,payload) VALUES(?,?,?,?)",
+                params![save.id, n, nonempty(event, "action")?, patch.to_string()],
+            )?;
+            if n == 1 || n % 10 == 0 {
+                c.execute(
+                    "INSERT INTO snapshots VALUES(?,?,?)",
+                    params![save.id, n, current.to_string()],
+                )?;
             }
         }
-        if current!=serde_json::to_value(&save)?{return Err("备份与历史不一致".into())}
-        index(c,&save)?;
+        if current != serde_json::to_value(&save)? {
+            return Err("备份与历史不一致".into());
+        }
+        index(c, &save)?;
     }
-    list(c,false)
+    list(c, false)
 }

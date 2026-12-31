@@ -47,7 +47,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 gradle --no-daemon :android:app:connectedDebugAndroidTest
 ```
 
-真机需开启开发者选项和 USB 调试并确认本机授权。4 GB 内存建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。首个联网构建生成 Cargo.lock，正式发布前应审阅并提交锁文件。
+真机需开启开发者选项和 USB 调试并确认本机授权。4 GB 内存建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。仓库包含 Cargo.lock，构建脚本使用锁定依赖。
 
 ## 文档
 

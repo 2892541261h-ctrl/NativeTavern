@@ -3,6 +3,9 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -15,12 +18,8 @@ jobs:
           components: clippy
       - run: sudo apt-get update && sudo apt-get install -y gjs
       - run: python3 tests/offline.py && gjs tests/helper.js
-      - run: cargo test --lib
-      - run: cargo clippy --lib --tests -- -D clippy::correctness
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dependency-lock
-          path: Cargo.lock
+      - run: cargo test --locked --lib
+      - run: cargo clippy --locked --lib --tests -- -D clippy::correctness
   android:
     needs: core
     runs-on: ubuntu-24.04
@@ -28,9 +27,6 @@ jobs:
       CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: dependency-lock
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
