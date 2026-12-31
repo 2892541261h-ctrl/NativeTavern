@@ -12,7 +12,7 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -26,11 +26,11 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -45,7 +45,7 @@ jobs:
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/native.sh
       - run: gradle --no-daemon :android:app:assembleDebug :android:app:assembleDebugAndroidTest :android:app:lintDebug
       - run: bash scripts/verify-apk.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: NativeTavern-debug
           if-no-files-found: error
@@ -59,6 +59,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        id: android15
         with:
           api-level: 35
           arch: x86_64
@@ -66,22 +67,27 @@ jobs:
           script: gradle --no-daemon :android:app:connectedDebugAndroidTest
       - name: Archive instrumentation results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-test-reports
           if-no-files-found: ignore
           path: |
             android/app/build/reports/androidTests/
             android/app/build/outputs/androidTest-results/
+      - name: Clear previous device reports
+        if: always() && steps.android15.outcome != 'skipped'
+        run: rm -rf android/app/build/reports/androidTests android/app/build/outputs/androidTest-results
       - uses: reactivecircus/android-emulator-runner@v2
+        if: always() && steps.android15.outcome != 'skipped' && !cancelled()
         with:
           api-level: 28
+          avd-name: native-api28
           arch: x86_64
           disable-animations: true
           script: gradle --no-daemon :android:app:connectedDebugAndroidTest
       - name: Archive instrumentation results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-test-reports-api28
           if-no-files-found: ignore

@@ -278,3 +278,72 @@ fn disabled_recollections_are_not_sent_to_either_model() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn lore_timers_follow_visible_history_and_branch() {
+    let (_, mut save) = fixture();
+    let book = json!({"entries":[
+        {"id":1,"constant":true,"sticky":2,"cooldown":1,"content":"灯塔","priority":50},
+        {"id":2,"constant":true,"delay":4,"content":"夜幕降临","priority":40},
+        {"id":3,"keys":["/灯塔/"],"content":"海岸","group":"地点","priority":30},
+        {"id":4,"keys":["灯塔"],"content":"室内","group":"地点","priority":20}
+    ]});
+    let choose = |s: &Save| lore::select(s, [&V::Null, &book], 100);
+    let initial = choose(&save);
+    assert_eq!(initial.len(), 2);
+    assert_eq!(initial[1]["content"], "海岸");
+    let mut turn = Turn::new("assistant", "天渐渐黑了。".into());
+    turn.hits = trigger_ids(&json!({"lore":initial}));
+    save.turns.push(turn);
+    for _ in 0..2 {
+        let hits = choose(&save);
+        assert_eq!(hits[0]["reason"], "持续");
+        let mut next = Turn::new("assistant", "潮水上涨。".into());
+        next.hits = trigger_ids(&json!({"lore":hits}));
+        assert!(!next.hits.contains(&"1:1".to_owned()));
+        save.turns.push(next);
+    }
+    let cooled = choose(&save);
+    assert_eq!(cooled.len(), 1);
+    assert_eq!(cooled[0]["content"], "夜幕降临");
+    assert_eq!(choose(&save.fork(2))[0]["reason"], "持续");
+    save.turns.push(Turn::new("assistant", "清晨。".into()));
+    assert_eq!(choose(&save)[0]["reason"], "常驻");
+    save.turns.last_mut().unwrap().hidden = true;
+    assert_eq!(choose(&save), cooled);
+}
+
+#[test]
+fn full_archive_round_trip_preserves_settings_and_story() -> Result<()> {
+    let (app, mut save) = fixture();
+    let archive = app.transaction(|c| {
+        let put = |kind: &str, body: V| -> Result<String> {
+            nonempty(&db::put(c, &json!({"kind":kind,"body":body}))?, "id")
+        };
+        save.book = put("book",serde_json::from_str(include_str!("../samples/book.json"))?)?;
+        save.preset = put("preset",serde_json::from_str(include_str!("../samples/preset.json"))?)?;
+        save.persona = put("persona",serde_json::from_str(include_str!("../samples/persona.json"))?)?;
+        let chat = put("connection",json!({"name":"聊天","model":"first","url":"https://example.org/v1","key":"NEVER_EXPORT"}))?;
+        let sim = put("connection",json!({"name":"推演","model":"second","url":"https://example.com/v1"}))?;
+        put("settings",json!({"chat":chat,"simulation":sim,"font":18,"theme":"深色"}))?;
+        let mut last = Turn::new("assistant","保管好钥匙。".into());
+        last.delta = Some(key_delta());
+        last.script = json!([{"op":"replace","path":"/灯火","value":0}]);
+        save.turns.push(last);
+        db::persist(c,&mut save,"simulate")?;
+        let mut fork = save.fork(1);
+        db::persist(c,&mut fork,"branch")?;
+        db::list(c,true)
+    })?;
+    assert!(!archive.to_string().contains("NEVER_EXPORT"));
+    let fresh = Tavern::new(":memory:".to_string());
+    fresh.transaction(|c| {
+        db::restore(c, &archive)?;
+        assert_eq!(db::list(c, true)?, archive);
+        let world = db::load(c, &save.id)?.world()?;
+        assert_eq!(world.variables["灯火"], 0);
+        assert_eq!(world.memories[0].0, save.turns[1].id);
+        assert_eq!(world.facts["铜钥匙"].1.text, "玩家持有铜钥匙");
+        Ok(())
+    })
+}

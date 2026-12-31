@@ -42,7 +42,7 @@ class StoryTest {
         assertFalse(vm.notice, vm.pending)
         assertEquals(1, vm.save.rows("turns").last().getInt("selected"))
         assertFalse(vm.notice, vm.session.child("player").has("铜钥匙"))
-        ui.onNodeWithText("上一条").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNode(hasText("上一条") and isEnabled()).performScrollTo().assertIsDisplayed().performClick()
         ui.waitUntil(20_000) { !vm.busy && vm.session.child("player").has("铜钥匙") }
         ui.onNodeWithContentDescription("工作台").performClick()
         ui.onNodeWithText("预览请求").performScrollTo().assertIsDisplayed().performClick()
