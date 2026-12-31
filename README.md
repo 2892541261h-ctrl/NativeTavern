@@ -2,7 +2,13 @@
 
 以 Android 9+ 为首发平台的原生 AI 角色扮演客户端。Rust 负责存档、提示词、模型请求和世界状态，Kotlin 与 Jetpack Compose 提供简体中文界面。本地优先，无需注册、Node.js 或本地服务器。许可证为 GPL-3.0-or-later。
 
-**开发预览**。本仓库提供源码、原创演示和 CI 配置。Rust 编译、APK 安装和 Android 权限测试仍需在配有工具链的环境中验证。尚无正式发布版。
+**开发预览**。已通过 Rust 测试、Android 构建、Lint 和 Android 15 模拟器的原生调用、存档恢复、脚本权限策略及密钥隔离测试。真实模型服务、实体设备和第三方插件兼容性需分别验证。
+
+## 安装调试版
+
+在 [GitHub Actions](https://github.com/2892541261h-ctrl/NativeTavern/actions/workflows/build.yml) 中打开 main 分支最近一次通过的构建，登录后在 Artifacts 下载 NativeTavern-debug。解压后安装 `android/app/build/outputs/apk/debug/app-debug.apk`。文件名带 androidTest 的 APK 仅供自动化测试使用。
+
+调试版适合本地体验，构建间的签名可能不同。覆盖安装提示签名冲突时，请先在旧版中导出备份并妥善保存，再卸载旧版。卸载会清除本地数据和密钥。
 
 ## 用雾港故事体验
 
@@ -15,7 +21,7 @@
 
 ## 从干净环境构建
 
-以 Debian 13 x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。Debian 13 默认的 OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
+以 Linux x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
 
 ```bash
 sudo apt-get update
@@ -38,16 +44,17 @@ python3 tests/offline.py
 gjs tests/helper.js
 # 可选桌面浏览器测试，需要 Firefox、python3-gi 和 gir1.2-gdkpixbuf-2.0
 # python3 tests/panel.py
-cargo test --lib
-cargo clippy --lib --tests
+cargo test --locked --lib
+cargo clippy --locked --lib --tests
 bash scripts/native.sh
-gradle --no-daemon :android:app:assembleDebug :android:app:lintDebug
+gradle --no-daemon :android:app:assembleDebug :android:app:assembleDebugAndroidTest :android:app:lintDebug
+bash scripts/verify-apk.sh
 adb devices
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 gradle --no-daemon :android:app:connectedDebugAndroidTest
 ```
 
-真机需开启开发者选项和 USB 调试并确认本机授权。4 GB 内存建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。仓库包含 Cargo.lock，构建脚本使用锁定依赖。
+真机需开启开发者选项和 USB 调试并确认本机授权。内存较小时建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。仓库包含 Cargo.lock，构建脚本使用锁定依赖。
 
 ## 文档
 

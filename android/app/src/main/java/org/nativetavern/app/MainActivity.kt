@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 
@@ -56,7 +59,7 @@ private fun TavernApp(vm: TavernModel) {
     }
     MaterialTheme(colorScheme = scheme) {
         val labels = listOf(R.string.chats,R.string.cards,R.string.studio,R.string.settings)
-        val icons = listOf(Icons.Outlined.Forum,Icons.Outlined.Badge,Icons.Outlined.Tune,Icons.Outlined.Settings)
+        val icons = listOf(ImageVector.vectorResource(R.drawable.ic_forum),ImageVector.vectorResource(R.drawable.ic_badge),ImageVector.vectorResource(R.drawable.ic_tune),Icons.Outlined.Settings)
         val snack = remember { SnackbarHostState() }
         LaunchedEffect(vm.notice) {
             val msg = vm.notice
@@ -180,6 +183,7 @@ private fun Saves(vm: TavernModel) {
 @Composable
 private fun Conversation(vm: TavernModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val save = vm.save
     val turns = remember(save) { save.rows("turns") }
@@ -236,11 +240,11 @@ private fun Conversation(vm: TavernModel) {
                     Hint(vm.phase.ifBlank { vm.entry(vm.settings.str("chat")).title().ifBlank { "本地演示" } })
                 }
                 IconButton(onClick = { vm.change("favorite") }) {
-                    Icon(if (save.optBoolean("favorite")) Icons.Outlined.Star else Icons.Outlined.StarBorder,"收藏")
+                    Icon(if (save.optBoolean("favorite")) Icons.Outlined.Star else ImageVector.vectorResource(R.drawable.ic_star_border),"收藏")
                 }
                 IconButton(onClick = { search = !search; if (!search) { query = ""; starred = false } }) { Icon(Icons.Outlined.Search,"搜索") }
-                IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Map,stringResource(R.string.world)) }
-                IconButton(onClick = { vm.chat = false; vm.page = 2 }) { Icon(Icons.Outlined.Tune,"工作台") }
+                IconButton(onClick = { focusManager.clearFocus(); scope.launch { drawer.open() } }) { Icon(ImageVector.vectorResource(R.drawable.ic_map),stringResource(R.string.world)) }
+                IconButton(onClick = { vm.chat = false; vm.page = 2 }) { Icon(ImageVector.vectorResource(R.drawable.ic_tune),"工作台") }
             }
             if (search) {
                 Field("搜索全部对话",query) { query = it }
@@ -325,7 +329,7 @@ private fun Conversation(vm: TavernModel) {
             Row(Modifier.padding(8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(vm.draft,{ vm.draft = it },Modifier.weight(1f),maxLines = 5,
                     placeholder = { Text("说点什么…") },shape = RoundedCornerShape(24.dp))
-                FilledIconButton(onClick = { vm.send() },enabled = vm.draft.isNotBlank() && (!vm.busy || vm.phase == "推演中")) {
+                FilledIconButton(onClick = { focusManager.clearFocus(); vm.send() },enabled = vm.draft.isNotBlank() && (!vm.busy || vm.phase == "推演中")) {
                     Icon(Icons.AutoMirrored.Outlined.Send,stringResource(R.string.send))
                 }
             }

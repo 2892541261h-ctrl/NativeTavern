@@ -10,7 +10,7 @@
 - 建立 150 条以上对话，查询最早的铜钥匙记忆，核对来源和已知范围。切换候选、编辑和隐藏历史后核验物品、关系和脚本变量。
 - 拒绝脚本授权、拒绝网站、撤销已授权网站、切换存档，运行 connectedDebugAndroidTest。正式发行前需真机核实 WebView 权限边界。
 - 导出 JSON，检查不含连接密钥，恢复后核对每个存档和设置。损坏的备份应中止事务。
-- 发布前提交 Cargo.lock，核实 APK 中包含 libnative_tavern.so 和 libjnidispatch.so，验证 16 KiB 页兼容性。
+- 在干净工作区按锁文件构建。运行 `bash scripts/verify-apk.sh` 验证 APK 签名、包名、入口、版本、最低系统要求、样例资源、三种架构和 64 位库的 16 KiB 页对齐。
 
 ## GitHub 与 F-Droid
 

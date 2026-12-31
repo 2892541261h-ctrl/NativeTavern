@@ -73,3 +73,18 @@ jobs:
           path: |
             android/app/build/reports/androidTests/
             android/app/build/outputs/androidTest-results/
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          arch: x86_64
+          disable-animations: true
+          script: gradle --no-daemon :android:app:connectedDebugAndroidTest
+      - name: Archive instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports-api28
+          if-no-files-found: ignore
+          path: |
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/

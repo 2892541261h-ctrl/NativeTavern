@@ -24,4 +24,4 @@
 - eventOn(name, callback) 返回取消订阅函数。panel_ready 时可读取状态。生成后进入面板可收到当前快照对应的 message_received 或 generation_ended 事件，重复打开面板会再次发送。
 - request(url) 返回 Promise。只有 sites 声明且用户逐站批准的 HTTPS 网站可经原生代理 GET，不跟随重定向，响应最多 64 KiB。卡片可通过 URL 传输可见资料，勿授权不可信网站。工作台和设置均可撤权。
 
-这些接口也挂载在 TavernHelper 上。原生权限测试和真实第三方卡片验证尚待执行。
+这些接口也挂载在 TavernHelper 上。Android 模拟器已覆盖权限策略与密钥隔离。Firefox 测试覆盖示例面板的隔离通信。不同系统 WebView 和第三方脚本仍需逐卡验证。

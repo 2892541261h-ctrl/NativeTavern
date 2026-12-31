@@ -28,8 +28,12 @@ with zipfile.ZipFile(apk) as z:
         if not z.read("assets/" + asset):
             raise SystemExit(f"Empty asset {asset}")
     for abi, machine in (("arm64-v8a", 183), ("x86_64", 62), ("armeabi-v7a", 40)):
-        for library in ("libnative_tavern.so", "libjnidispatch.so"):
-            path = f"lib/{abi}/{library}"
+        prefix = f"lib/{abi}/"
+        libraries = {name for name in z.namelist() if name.startswith(prefix) and name.endswith(".so")}
+        for required in ("libnative_tavern.so", "libjnidispatch.so"):
+            if prefix + required not in libraries:
+                raise SystemExit(f"Missing {prefix}{required}")
+        for path in sorted(libraries):
             elf = z.read(path)
             if elf[:4] != b"\x7fELF" or struct.unpack_from("<H", elf, 18)[0] != machine:
                 raise SystemExit(f"Invalid ABI {path}")
