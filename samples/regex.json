@@ -1,0 +1,10 @@
+{
+  "scriptName": "雾港 · 显示潮位",
+  "findRegex": "/潮位：(\\d+)/g",
+  "replaceString": "潮位：$1 米",
+  "placement": [2],
+  "markdownOnly": true,
+  "promptOnly": false,
+  "minDepth": 0,
+  "maxDepth": 4
+}

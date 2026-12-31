@@ -42,3 +42,15 @@ for(const [,code] of ext.html.matchAll(/onclick="([^"]+)"/g)) execute(code);
 check(sent[3].patch[0].path==="/灯火" && sent[3].patch[0].value===0,"sample variable");
 check(sent[4].text.includes("钥匙"),"sample draft");
 print("helper: scoped reads, JSON Patch, input, events, request broker and sample buttons passed");
+check(window.SillyTavern.getContext().chat[0].mes==="雾港","context message");
+check(window.Mvu.getMvuData({type:"chat"}).lamp,"MVU chat snapshot");
+let denied=false;
+try { api.getVariables({type:"global"}); } catch(e) {denied=true;}
+check(denied,"unknown scope");
+api.updateVariablesWith(vars=>{vars.lamp=false;});
+check(sent[5].patch[0].value===false && api.getVariables().lamp,"scoped update");
+check(api.getChatMessages("0-0")[0].message_id===0 && api.getLastMessageId()===0,"message ranges");
+let calls=0;
+api.eventOnce("panel_ready",()=>calls++);
+listeners.DOMContentLoaded(); listeners.DOMContentLoaded();
+check(calls===1,"one-shot events");

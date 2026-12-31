@@ -41,6 +41,7 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - run: sudo apt-get update && sudo apt-get install -y libclang-dev
       - run: cargo install cargo-ndk --version 3.5.4 --locked
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/native.sh
       - run: gradle --no-daemon :android:app:assembleDebug :android:app:assembleDebugAndroidTest :android:app:lintDebug

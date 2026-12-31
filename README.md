@@ -19,13 +19,20 @@
 5. 真实连接需填写 HTTPS 基础地址（如 https://api.openai.com/v1）、模型名及密钥。分别选择聊天和推演连接。推演服务会收到幕后信息。连接编辑时留空密钥将清除旧密钥。
 6. 在「设置」用系统文件选择器导出明文 JSON。恢复会替换本机数据并清除模型密钥，操作前请备份。勿把备份或使用中的卡片提交至公共仓库。
 
+## 0.2 兼容性预览
+
+- 在角色卡页导入 JSON、PNG 或 CHARX。先查看兼容性报告，再确认入库。资料旁的「原件」保留导入时的字节，「导出」使用当前编辑内容。
+- 在「工作台 → 酒馆扩展与迁移」分别导入[正则](samples/regex.json)、[宏](samples/macro.json)、[快速回复](samples/quick.json)和[助手脚本](samples/tide.js)。打开存档设置选用，点「记下潮位」并确认，再在互动面板授权运行，点「查看潮位」检查输入框。命令不会替你向模型发送消息。
+- 旧版数据库会在升级前备份，设置中可以导出升级前副本。卸载会同时清除本机副本。跨签名安装之前，务必先将旧版 JSON 备份保存到应用外。
+- 第三方插件按接口逐项适配，请先阅读[支持范围和限制](docs/compatibility.md)。任何面板获得运行许可后都可读到当前可见聊天和聊天变量。
+
 ## 从干净环境构建
 
 以 Linux x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential curl git unzip pkg-config python3 gjs openjdk-21-jdk
+sudo apt-get install -y build-essential curl git unzip pkg-config python3 gjs libclang-dev openjdk-21-jdk
 # 从 https://rustup.rs 安装 stable，并在新终端确认 cargo 和 rustup 可用
 # 从 https://gradle.org/releases/ 解压 gradle-8.11.1-bin.zip 到 $HOME/opt
 # 从 https://developer.android.com/studio 下载 command-line tools

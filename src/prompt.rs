@@ -3,9 +3,6 @@ use rusqlite::Connection;
 use std::collections::{BTreeMap, BTreeSet};
 
 const RULES:&str="你扮演 {{char}}。保持鲜明性格、动机与独立意志，根据已知线索行动，可以拒绝不合理的请求。保持剧情因果与时间连续。区分亲历、传闻和猜测，不得使用未知秘密。不要替 {{user}} 决定、发言或行动。";
-fn clipped(input: &str, limit: usize) -> String {
-    input.chars().take(limit).collect()
-}
 fn message(role: &str, content: &str) -> V {
     json!({"role":role,"content":content})
 }
@@ -16,7 +13,8 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
     let card = db::get(c, &save.card, "card")?;
     let d = import::data(&card);
     let persona = db::get(c, &save.persona, "persona")?;
-    let p = db::get(c, &save.preset, "preset")?;
+    let p = compat::preset(c, save)?;
+    let counter = tokens::Counter::for_preset(&p);
     let book = db::get(c, &save.book, "book")?;
     let actor = nonempty(d, "name")?;
     let world = save.world()?;
@@ -28,6 +26,7 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
     if let (Some(target), Some(values)) = (vars.as_object_mut(), world.variables.as_object()) {
         target.extend(values.clone());
     }
+    vars["_seed"] = json!(format!("{}:{}", save.id, save.turns.len()));
     vars["char"] = json!(actor);
     vars["user"] = json!(persona["name"].as_str().unwrap_or("玩家"));
     let recent = save
@@ -83,7 +82,7 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
         .min(limit as u64) as usize;
     for (score, id, f) in candidates {
         let line = format!("{} [{}] {}\n", f.time, f.kind, f.text);
-        let cost = line.chars().count();
+        let cost = counter.count(&line);
         if cost <= memory_left {
             memory_left -= cost;
             memory.push_str(&line);
@@ -92,14 +91,16 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
             removed.push(json!({"key":"memory","source":id,"text":f.text}))
         }
     }
-    let lore = lore::select(
+    let (lore, trace) = lore::evaluate(
         save,
         [&d["character_book"], &book],
         p["lore_budget"]
             .as_u64()
-            .unwrap_or((limit / 4) as u64)
+            .unwrap_or((limit as u64 * p["lore_percent"].as_u64().unwrap_or(25).min(100)) / 100)
             .min(limit as u64) as usize,
-    );
+        &p,
+        &vars,
+    )?;
     let character = [
         "name",
         "description",
@@ -109,7 +110,6 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
         "relationships",
         "goals",
         "system_prompt",
-        "mes_example",
     ]
     .iter()
     .map(|k| s(d, k))
@@ -148,7 +148,7 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
         if key == "history" {
             history_at = Some(rows.len());
             for (i, t) in save.turns.iter().rev().filter(|t| !t.hidden).enumerate() {
-                let body = template::transform(&p, "context", &t.spoken())?;
+                let body = js::apply(&p, "context", &t.role, i, &t.spoken())?;
                 history.push((
                     key.to_owned(),
                     message(&t.role, &body),
@@ -159,10 +159,31 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
             history.reverse();
         } else if key == "lore" {
             for entry in &lore {
-                let body = template::render(s(entry, "content"), &vars)?;
+                let body = s(entry, "content");
+                let role = match entry["role"].as_u64() {
+                    Some(1) => "user",
+                    Some(2) => "assistant",
+                    _ => role,
+                };
+                let pos = match entry["position"].as_str() {
+                    Some("before_char") => 0,
+                    Some("after_char") => 1,
+                    _ => entry["position"].as_u64().unwrap_or(99),
+                };
+                let label = match pos {
+                    0 => "lore_before",
+                    1 => "lore_after",
+                    2 => "lore_top",
+                    3 => "lore_bottom",
+                    4 => "lore_depth",
+                    5 => "lore_example_start",
+                    6 => "lore_example_end",
+                    _ => "lore",
+                };
+                let key = label;
                 rows.push((
                     key.to_owned(),
-                    message(role, &body),
+                    message(role, body),
                     (entry["depth"].as_u64().unwrap_or(0) as usize).saturating_add(depth),
                     6,
                 ));
@@ -187,15 +208,45 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
                 _ => 8,
             };
             if !body.is_empty() {
-                rows.push((key.into(), message(role, &body), depth, priority))
+                rows.push((key.into(), message(role, &body), depth, priority));
+                if key == "character" && !s(d, "mes_example").is_empty() {
+                    let examples = template::render(s(d, "mes_example"), &vars)?;
+                    rows.push(("examples".into(), message(role, &examples), depth, 8));
+                }
             }
         }
     }
     let at = history_at.unwrap_or(rows.len());
+    let character_at = rows.iter().position(|r| r.0 == "character").unwrap_or(at);
+    let examples_at = rows.iter().position(|r| r.0 == "examples");
+    let post_at = rows
+        .iter()
+        .position(|r| r.0 == "post")
+        .unwrap_or(rows.len());
     let count = history.len();
     let mut ordered = vec![];
     for (i, row) in rows.into_iter().enumerate() {
-        if row.2 > 0 {
+        if row.0 == "lore_before" {
+            ordered.push(((character_at, 0, 0, i), row))
+        } else if row.0 == "lore_after" {
+            ordered.push(((character_at, 3, 0, i), row))
+        } else if row.0 == "lore_top" {
+            ordered.push(((post_at, 1, usize::MAX, i), row))
+        } else if row.0 == "lore_bottom" {
+            ordered.push(((post_at, 3, 0, i), row))
+        } else if row.0 == "lore_example_start" {
+            ordered.push((
+                (
+                    examples_at.unwrap_or(character_at),
+                    if examples_at.is_some() { 1 } else { 3 },
+                    1,
+                    i,
+                ),
+                row,
+            ))
+        } else if row.0 == "lore_example_end" {
+            ordered.push(((examples_at.unwrap_or(character_at), 3, 3, i), row))
+        } else if row.2 > 0 || row.0 == "lore_depth" {
             let pos = count.saturating_sub(row.2);
             ordered.push(((at, 1, pos * 2, i), row));
         } else {
@@ -210,13 +261,15 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
     let mut usage = BTreeMap::<String, usize>::new();
     for (_, (key, msg, _, _)) in &mut ordered {
         let body = s(msg, "content");
-        let cost = body.chars().count();
+        let cost = counter.count(body);
         if cost > left {
-            removed.push(json!({"key":key,"text":body.chars().skip(left).collect::<String>()}));
-            msg["content"] = json!(clipped(body, left));
+            let clipped = counter.clip(body, left);
+            removed.push(json!({"key":key,"text":&body[clipped.len()..]}));
+            msg["content"] = json!(clipped);
         }
-        *usage.entry(key.clone()).or_default() += cost.min(left);
-        left = left.saturating_sub(cost);
+        let used = counter.count(s(msg, "content"));
+        *usage.entry(key.clone()).or_default() += used;
+        left = left.saturating_sub(used);
     }
     ordered.sort_by_key(|r| r.0);
     let messages: Vec<_> = ordered
@@ -228,7 +281,7 @@ pub fn preview(c: &Connection, save: &Save) -> Result<V> {
         json!({"request":{"messages":messages,"stream":true,"temperature":sampling(&p,"temperature",0.85,0.,2.),
         "top_p":sampling(&p,"top_p",1.,0.,1.),"max_tokens":p["max_tokens"].as_u64().or(p["openai_max_tokens"].as_u64()).unwrap_or(1024).clamp(1,32768),
         "frequency_penalty":sampling(&p,"frequency_penalty",0.,-2.,2.),"presence_penalty":sampling(&p,"presence_penalty",0.,-2.,2.)},
-        "usage":usage,"budget":limit,"lore":lore,"sources":sources,"trimmed":removed}),
+        "usage":usage,"tokenizer":counter.0,"lore_rejected":trace,"budget":limit,"lore":lore,"sources":sources,"trimmed":removed}),
     )
 }
 pub fn simulation(c: &Connection, save: &Save) -> Result<V> {

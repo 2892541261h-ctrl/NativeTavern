@@ -59,7 +59,12 @@ class PanelTest {
         ui.onNodeWithText("确认").performClick()
         ui.waitUntil(25_000) { vm.draft.isNotEmpty() }
         assertEquals("我想看看那枚铜钥匙。",vm.draft)
-        assertFalse(vm.authorized("https://example.org"))
+        assertTrue(vm.grants.single().endsWith("|run"))
+        ui.onNodeWithText("允许修改变量").performScrollTo().performClick()
+        ui.onNodeWithText("确认").performClick()
+        assertTrue(vm.grants.any { it.endsWith("|write") })
+        ui.onNodeWithText("撤销变量写入").performScrollTo().performClick()
+        assertTrue(vm.grants.single().endsWith("|run"))
         ui.onNodeWithText("停用并撤销全部授权").performScrollTo().performClick()
         ui.onNodeWithText("授权运行").assertExists()
         assertTrue(vm.grants.isEmpty())

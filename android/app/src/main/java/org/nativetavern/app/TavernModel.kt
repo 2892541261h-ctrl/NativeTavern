@@ -24,7 +24,9 @@ internal fun JSONObject.rows(key: String): List<JSONObject> {
 }
 internal fun JSONObject.data() = optJSONObject("data") ?: this
 internal fun JSONObject.selected() = getJSONArray("choices").getString(getInt("selected"))
-internal fun JSONObject.title() = child("body").data().str("name").ifBlank { str("kind") }
+internal fun JSONObject.title() = child("body").data().str("name").ifBlank {
+    child("body").str("scriptName").ifBlank { str("kind") + " · " + str("id").take(6) }
+}
 internal fun JSONObject.cloneJson() = JSONObject(toString())
 internal fun decode(raw: String): Any {
     val response = JSONObject(raw)
@@ -43,6 +45,8 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     var lastEvent by mutableStateOf("")
     var draft by mutableStateOf("")
     var queued by mutableStateOf("")
+    var inspection by mutableStateOf<JSONObject?>(null)
+    private var imported: JSONObject? = null
     var notice by mutableStateOf("")
     var page by mutableIntStateOf(0)
     var chat by mutableStateOf(false)
@@ -105,6 +109,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
             queued = ""; draft = ""; focusTurn = ""
         }
         session = view
+        if (view.str("display_error").isNotEmpty()) notice = view.str("display_error")
         lastEvent = ""
         debug = ""
     }
@@ -219,14 +224,57 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
             withContext(Dispatchers.IO) { vault.clear() }
             notice = "已恢复，请重新填写密钥"
         } else {
-            val request = obj("action" to "put","kind" to kind)
-            if (kind == "card" && bytes.firstOrNull()?.toInt() == -119)
-                request.put("png",Base64.encodeToString(bytes,Base64.NO_WRAP))
-            else request.put("body",JSONObject(String(bytes,Charsets.UTF_8).removePrefix("\uFEFF")))
-            val result = call(request) as JSONObject
-            refresh()
-            notice = "导入成功 " + result.getJSONArray("report").join(" · ")
+            val request = withContext(Dispatchers.Default) {
+                obj("action" to "inspect","kind" to kind,"bytes" to Base64.encodeToString(bytes,Base64.NO_WRAP),
+                    "card" to save.str("card"))
+            }
+            inspection = call(request) as JSONObject
+            imported = request
         }
+    }
+    fun cancelImport() { imported = null; inspection = null }
+    fun acceptImport() = task {
+        val req = checkNotNull(imported)
+        cancelImport()
+        val result = call(req.put("action","import")) as JSONObject
+        refresh()
+        if (result.has("session")) {
+            activate(call(obj("action" to "open","id" to result.str("session"))) as JSONObject)
+            chat = true; page = 0
+        }
+        notice = "已导入并保存原件"
+    }
+    fun exportItem(uri: Uri, id: String, original: Boolean) = task {
+        val file = call(obj("action" to "export","id" to id,"original" to original)) as JSONObject
+        withContext(Dispatchers.IO) {
+            val bytes = Base64.decode(file.str("bytes"),Base64.DEFAULT)
+            checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
+        }
+        notice = "文件已导出"
+    }
+    fun command(line: String) = task {
+        val result = call(request("command").put("text",line)) as JSONObject
+        activate(result)
+        draft = result.str("draft")
+        refresh()
+    }
+    fun showComponents(done: (String)->Unit) = task {
+        done((call(request("components")) as JSONArray).toString(2))
+    }
+    fun migrationBackup(): java.io.File? {
+        val db = app.getDatabasePath("tavern.db")
+        return db.parentFile?.listFiles()?.filter {
+            it.isFile && it.name.startsWith(db.name+".before-v") && it.name.endsWith(".sqlite")
+        }?.maxByOrNull { it.lastModified() }
+    }
+    fun exportMigrationBackup(uri: Uri) = task {
+        withContext(Dispatchers.IO) {
+            val file = checkNotNull(migrationBackup())
+            file.inputStream().use { input ->
+                checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).use { input.copyTo(it) }
+            }
+        }
+        notice = "已导出升级前数据库，请妥善保管"
     }
     fun export(uri: Uri) = task {
         val backup = call(obj("action" to "backup"))

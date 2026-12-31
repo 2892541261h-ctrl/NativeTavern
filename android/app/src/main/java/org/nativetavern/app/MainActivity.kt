@@ -58,6 +58,17 @@ private fun TavernApp(vm: TavernModel) {
             background = Color(0xFFFAF9F4), surface = Color(0xFFFAF9F4))
     }
     MaterialTheme(colorScheme = scheme) {
+        vm.inspection?.let { info ->
+            AlertDialog(onDismissRequest = { vm.cancelImport() },title = { Text("导入兼容性报告") },text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(info.str("name")+" · "+info.str("format").uppercase())
+                    val notes = info.getJSONArray("report")
+                    repeat(notes.length()) { Text("• "+notes.optString(it)) }
+                    Hint("静态检查不能验证所有插件。原文件随备份保留，脚本不会自动运行。")
+                }
+            },confirmButton = { Button(onClick = { vm.acceptImport() },enabled = !vm.busy) { Text("确认导入") } },
+                dismissButton = { TextButton(onClick = { vm.cancelImport() }) { Text("取消") } })
+        }
         val labels = listOf(R.string.chats,R.string.cards,R.string.studio,R.string.settings)
         val icons = listOf(ImageVector.vectorResource(R.drawable.ic_forum),ImageVector.vectorResource(R.drawable.ic_badge),ImageVector.vectorResource(R.drawable.ic_tune),Icons.Outlined.Settings)
         val snack = remember { SnackbarHostState() }
@@ -280,8 +291,13 @@ private fun Conversation(vm: TavernModel) {
                                 else MaterialTheme.colorScheme.surfaceContainerHigh) {
                             val label = if (t.optBoolean("hidden") && !expanded) "已隐藏 · 点击查看"
                                 else vm.session.getJSONArray("display").getString(index)
+                            val html = if (user || expanded || t.optBoolean("hidden")) "" else messageHtml(label)
                             val size = vm.settings.optInt("font",16)
-                            Text(label,Modifier.padding(14.dp),fontSize = size.sp,lineHeight = (size+9).sp)
+                            Text(if (html.isBlank()) label else messagePreview(label),Modifier.padding(14.dp),fontSize = size.sp,lineHeight = (size+9).sp)
+                        }
+                        if (!user && !t.optBoolean("hidden")) {
+                            val html = messageHtml(vm.session.getJSONArray("display").getString(index))
+                            if (html.isNotBlank()) InlinePanel(vm,html,id)
                         }
                         if (options.length() > 1) Tools {
                             val n = t.getInt("selected")
@@ -317,7 +333,9 @@ private fun Conversation(vm: TavernModel) {
                     Action("续写") { vm.send("continue") }
                 }
                 if (vm.phase.isNotBlank()) Action(stringResource(R.string.stop)) { vm.stop() }
-                if (vm.card.child("extensions").child("native_tavern").str("html").isNotBlank()) {
+                if (vm.draft.startsWith("/")) Action("执行命令",!vm.busy) { vm.command(vm.draft) }
+                QuickButtons(vm)
+                if (panelHtml(vm).isNotBlank()) {
                     Action(if (panel) "收起面板" else "互动面板") { panel = !panel }
                 }
             }

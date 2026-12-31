@@ -26,6 +26,7 @@ internal fun Studio(vm: TavernModel) {
     var correction by remember { mutableStateOf<JSONObject?>(null) }
     var memory by remember { mutableStateOf<JSONObject?>(null) }
     var fact by remember { mutableStateOf<JSONObject?>(null) }
+    var components by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
     Page {
         if (save.has("id")) {
@@ -42,7 +43,7 @@ internal fun Studio(vm: TavernModel) {
                 }
             }
             when (tab) {
-                0 -> Section("提示词调试","预览包含未发送的草稿。下方显示实际请求、模块字符数、触发原因、记忆来源和裁剪内容。") {
+                0 -> Section("提示词调试","预览包含未发送的草稿。下方显示实际请求、模块用量与分词器、触发原因、记忆来源和裁剪内容。") {
                     Action("预览请求") { vm.preview() }
                     if (vm.debug.isNotBlank()) SelectionContainer { Text(vm.debug,fontSize = 13.sp) }
                 }
@@ -81,12 +82,21 @@ internal fun Studio(vm: TavernModel) {
                     Action("新增事实",save.rows("turns").any { !it.optBoolean("hidden") }) {
                         fact = obj("key" to "","value" to obj("kind" to "事件","text" to "","known" to JSONArray()))
                     }
+                    Action("查看实体与组件") { vm.showComponents { components = it } }
+                    if (components.isNotBlank()) SelectionContainer { Text(components,fontSize = 13.sp) }
                     Text("脚本变量",fontWeight = FontWeight.Bold)
                     SelectionContainer { Text(world.child("variables").toString(2)) }
                 }
                 3 -> ScriptPanel(vm)
             }
         } else Hint("打开一个会话，即可调试上下文和管理世界状态。")
+        Section("酒馆扩展与迁移","导入后在存档设置里选择。快速回复和命令只在点击后执行，发送前可编辑。") {
+            if (save.has("id")) Tools { Text("JSONL 导入为当前角色的新存档"); ImportButton(vm,"chat") }
+            for ((kind,label) in listOf("regex" to "正则脚本","macro" to "自定义宏","quick" to "快速回复","script" to "助手脚本","chat" to "历史文件")) {
+                if (kind != "chat") Tools { Text(label); ImportButton(vm,kind) }
+                vm.entries(kind).forEach { entry -> Tools { Text(entry.title()); ExportControls(vm,entry) } }
+            }
+        }
         Collection(vm,"preset","提示词预设与正则",obj("name" to "新预设","budget" to 8192,"temperature" to 0.85,
             "modules" to JSONArray(listOf("rules","character","persona","world","memory","lore","history","post")
                 .map { obj("key" to it,"enabled" to true,"role" to "system","depth" to 0) }),

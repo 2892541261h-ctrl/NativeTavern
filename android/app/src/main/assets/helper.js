@@ -15,16 +15,51 @@
         for (const fn of handlers.get(name) || []) fn(data);
     }
     function getChatMessages(range) {
-        const rows = copy(state.messages);
+        const rows = copy(state.messages).map((r,i) => Object.assign(r,{message_id:i,is_user:r.role==="user"}));
+        if (typeof range === "string") {
+            const m = /^(-?\d+)(?:-(-?\d+))?$/.exec(range);
+            if (!m) throw new RangeError("无效消息范围");
+            const index = v => Number(v)<0 ? rows.length+Number(v) : Number(v);
+            const start = Math.max(0,index(m[1])), end = index(m[2] || m[1]);
+            return rows.slice(start,Math.max(0,end+1));
+        }
         if (typeof range === "number") return [rows[range < 0 ? rows.length + range : range]].filter(Boolean);
         return rows;
     }
-    const getVariables = () => copy(state.variables);
+    function getVariables(options) {
+        if (options && options.type && options.type !== "chat") throw new Error("仅支持当前聊天变量");
+        return copy(state.variables);
+    }
+    const getLastMessageId = () => state.messages.length-1;
+    const getCurrentMessageId = () => state.current == null ? getLastMessageId() : state.current;
+    function eventOnce(name,fn) {
+        const off=eventOn(name,data=>{off();fn(data);});
+        return off;
+    }
+    function eventRemoveListener(name,fn) {
+        if (handlers.has(name)) handlers.get(name).delete(fn);
+    }
+    function replaceVariables(values,options) {
+        const before=getVariables(options);
+        if (!values || typeof values !== "object" || Array.isArray(values)) throw new TypeError("需要变量对象");
+        const path = k=>"/"+k.replace(/~/g,"~0").replace(/\//g,"~1");
+        const ops=Object.keys(before).filter(k=>!Object.prototype.hasOwnProperty.call(values,k)).map(k=>({op:"remove",path:path(k)}));
+        for (const k of Object.keys(values)) if (JSON.stringify(values[k])!==JSON.stringify(before[k]))
+            ops.push({op:"add",path:path(k),value:values[k]});
+        if (ops.length) updateVariable(ops);
+    }
+    function updateVariablesWith(fn,options) {
+        const vars=getVariables(options);
+        const result=fn(vars);
+        if (result && typeof result.then==="function") return result.then(x=>replaceVariables(x||vars,options));
+        replaceVariables(result||vars,options);
+    }
     function updateVariable(patch) {
         if (!Array.isArray(patch)) throw new TypeError("需要 JSON Patch");
         send({action: "patch", patch});
     }
-    function insertOrAssignVariables(values) {
+    function insertOrAssignVariables(values,options) {
+        getVariables(options);
         const ops = Object.keys(values).map(key => ({
             op: "add", path: "/" + key.replace(/~/g, "~0").replace(/\//g, "~1"), value: values[key]
         }));
@@ -52,6 +87,14 @@
         emit("panel_ready", getChatMessages());
         if (state.event) emit(state.event, getChatMessages(-1)[0]);
     });
-    const api = {getChatMessages,getVariables,insertOrAssignVariables,updateVariable,setInput,eventOn,request};
+    const tavern_events=Object.freeze({MESSAGE_RECEIVED:"message_received",GENERATION_ENDED:"generation_ended"});
+    const api = {getChatMessages,getCurrentMessageId,getLastMessageId,getVariables,replaceVariables,updateVariablesWith,
+        insertOrAssignVariables,updateVariable,setInput,eventOn,eventOnce,eventRemoveListener,request,tavern_events};
+    root.SillyTavern=Object.freeze({getContext:()=>({
+        chat:getChatMessages().map(r=>Object.assign(r,{mes:r.message})),
+        chatMetadata:{variables:getVariables()},eventTypes:tavern_events,
+        eventSource:{on:eventOn,once:eventOnce,removeListener:eventRemoveListener}
+    })});
+    root.Mvu=Object.freeze({getMvuData:getVariables,replaceMvuData:replaceVariables});
     Object.assign(root, api, {TavernHelper: Object.freeze(api)});
 })(window);

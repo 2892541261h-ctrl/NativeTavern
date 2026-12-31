@@ -1,6 +1,5 @@
 //! Deliberately bounded EJS subset. Templates cannot evaluate native code.
 use crate::*;
-use regex::Regex;
 use std::collections::BTreeMap;
 
 fn lookup<'a>(vars: &'a V, path: &str) -> &'a V {
@@ -126,48 +125,20 @@ fn render_inner(input: &str, vars: &V, depth: usize, steps: &mut usize) -> Resul
 }
 pub fn render(input: &str, vars: &V) -> Result<String> {
     let out = render_inner(input, vars, 0, &mut 0)?;
-    let pattern = Regex::new(r"\{\{\s*([\w.]+)\s*\}\}")?;
-    let mut result = String::new();
-    let mut offset = 0;
-    for cap in pattern.captures_iter(&out) {
-        let m = cap.get(0).unwrap();
-        result.push_str(&out[offset..m.start()]);
-        let v = lookup(vars, &cap[1]);
-        if v.is_null() {
-            result.push_str(m.as_str())
-        } else {
-            result.push_str(&show(v))
-        }
-        offset = m.end();
-        if result.len() > 262144 {
-            return Err("变量展开过长".into());
-        }
-    }
-    result.push_str(&out[offset..]);
-    Ok(result)
+    compat::macros(&out, vars, s(vars, "_seed"))
 }
 pub fn transform(preset: &V, stage: &str, input: &str) -> Result<String> {
-    let mut text = input.to_string();
-    for rule in arr(&preset["regex"])
-        .iter()
-        .filter(|r| s(r, "stage") == stage && r["enabled"] != false)
-    {
-        let re = Regex::new(&nonempty(rule, "find")?)?;
-        let mut next = String::new();
-        let mut end = 0;
-        for c in re.captures_iter(&text) {
-            let m = c.get(0).unwrap();
-            next.push_str(&text[end..m.start()]);
-            c.expand(s(rule, "replace"), &mut next);
-            end = m.end();
-            if next.len() > 262144 {
-                return Err("正则输出过长".into());
-            }
-        }
-        next.push_str(&text[end..]);
-        text = next;
-    }
-    Ok(text)
+    js::apply(
+        preset,
+        stage,
+        if stage == "input" {
+            "user"
+        } else {
+            "assistant"
+        },
+        0,
+        input,
+    )
 }
 
 pub fn modules(p: &V, mut parts: BTreeMap<String, String>) -> Vec<V> {
