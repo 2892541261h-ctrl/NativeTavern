@@ -15,7 +15,7 @@
 
 ## 从干净环境构建
 
-以 Debian 13 x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。Debian 13 默认的 OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
+以 Linux x86_64 为例。需可访问 crates.io、Google Maven、Gradle 和 Android SDK 下载站。安装 Git、编译器、JDK 17、Python 3.11+、GJS、Rust stable、Gradle 8.11.1、Android SDK Command-line Tools。OpenJDK 21 也可用于 Gradle，CI 选用 Temurin 17。使用官方发行包，并核验发行方校验值。
 
 ```bash
 sudo apt-get update
@@ -47,7 +47,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 gradle --no-daemon :android:app:connectedDebugAndroidTest
 ```
 
-真机需开启开发者选项和 USB 调试并确认本机授权。4 GB 内存建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。仓库包含 Cargo.lock，构建脚本使用锁定依赖。
+真机需开启开发者选项和 USB 调试并确认本机授权。内存较小时建议关闭模拟器、使用真机，保留默认单工作线程。每次 Rust 接口变更后重跑 native.sh。仅生成 Kotlin 与 Swift 绑定可运行 `bash scripts/native.sh bindings`。仓库包含 Cargo.lock，构建脚本使用锁定依赖。
 
 ## 文档
 
