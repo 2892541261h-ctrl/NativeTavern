@@ -15,8 +15,7 @@ class VariableTest {
     @Test fun bundledClocktowerCardReplaysOnlySelectedCandidate() {
         val core = Tavern(":memory:")
         fun call(request: JSONObject) = decode(core.call(request.toString()))
-        val bytes = InstrumentationRegistry.getInstrumentation().targetContext.assets
-            .open("ec-card.json").use { it.readBytes() }
+        val bytes = testFixtureBytes("ec-card.json")
         val input = obj("kind" to "card","bytes" to Base64.encodeToString(bytes,Base64.NO_WRAP))
         val inspection = call(input.put("action","inspect")) as JSONObject
         assertEquals("闻笙",inspection.str("name"))

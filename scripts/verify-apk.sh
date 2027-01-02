@@ -24,14 +24,18 @@ for field in ("package: name='org.nativetavern.app'", "sdkVersion:'28'", f"versi
         raise SystemExit(f"Missing package attribute {field}")
 
 with zipfile.ZipFile(apk) as z:
-    samples = ("card.json", "ec-card.json", "book.json", "preset.json", "persona.json",
-               "v2.json", "macro.json", "regex.json", "quick.json", "tide.js")
-    assets = [Path("samples") / name for name in samples] + [Path("android/app/src/main/assets/helper.js")]
-    for asset in assets:
-        data = z.read("assets/" + asset.name)
-        if not data or data != asset.read_bytes():
-            raise SystemExit(f"Empty or stale asset {asset}")
-    print(f"Verified {len(assets)} bundled assets")
+    names = z.namelist()
+    assets = {name for name in names if name.startswith("assets/")}
+    expected_assets = {"assets/helper.js"}
+    if assets != expected_assets:
+        raise SystemExit(f"Unexpected packaged assets: {sorted(assets)}")
+    bundled_data = [name for name in names if name.lower().endswith((".db", ".sqlite", ".sqlite3", ".log"))]
+    if bundled_data:
+        raise SystemExit(f"Database or log files must not be packaged: {bundled_data}")
+    helper = Path("android/app/src/main/assets/helper.js")
+    if z.read("assets/helper.js") != helper.read_bytes():
+        raise SystemExit("Bundled helper.js is empty or stale")
+    print("Verified clean package assets with no sample fixtures, databases or logs")
     for abi, machine in (("arm64-v8a", 183), ("x86_64", 62), ("armeabi-v7a", 40)):
         prefix = f"lib/{abi}/"
         libraries = {name for name in z.namelist() if name.startswith(prefix) and name.endswith(".so")}

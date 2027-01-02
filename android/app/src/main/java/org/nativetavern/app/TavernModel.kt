@@ -87,20 +87,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         }
     }
     init {
-        task {
-            refresh()
-            if (library.rows("library").isEmpty()) {
-                val defaults = JSONArray()
-                for (kind in listOf("card","book","preset","persona")) {
-                    val body = withContext(Dispatchers.IO) {
-                        JSONObject(app.assets.open("$kind.json").bufferedReader().use { it.readText() })
-                    }
-                    defaults.put(obj("kind" to kind, "body" to body))
-                }
-                call(obj("action" to "seed", "items" to defaults))
-                refresh()
-            }
-        }
+        task { refresh() }
     }
     fun put(kind: String, body: JSONObject, id: String = "", secret: String? = null) = task {
         val result = call(obj("action" to "put","kind" to kind,"body" to body,"id" to id)) as JSONObject
@@ -259,10 +246,6 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         activate(JSONObject()); chat = false; page = 0
         withContext(Dispatchers.IO) { vault.clear() }
         notice = "已恢复，请重新填写密钥"
-    }
-    fun importEcSample() = task {
-        val bytes = withContext(Dispatchers.IO) { app.assets.open("ec-card.json").use { it.readBytes() } }
-        inspectImport("card",bytes)
     }
     private suspend fun inspectImport(kind: String, bytes: ByteArray) {
         val request = withContext(Dispatchers.Default) {

@@ -45,7 +45,7 @@ fn request(app: &Tavern, session: &V, mut a: V) -> Result<V> {
     a["id"] = session["save"]["id"].clone();
     a["revision"] = session["save"]["revision"].clone();
     match s(&a, "action") {
-        "send" | "regenerate" | "simulate" => app.run(&a, "", &|_| {}),
+        "send" | "regenerate" | "simulate" => app.run(&a, "", "", &|_| {}),
         _ => app.transaction(|c| dispatch(c, &a)),
     }
 }

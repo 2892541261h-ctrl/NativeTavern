@@ -21,7 +21,7 @@ class PanelTest {
     @Test fun scriptConsentAndOfflineBridge() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }
         ui.waitUntil(20_000) { !vm.busy }
-        val card = vm.entries("card").single().cloneJson()
+        val card = obj("id" to "panel-test-card","kind" to "card","body" to testFixture("card.json"))
         val ext = card.child("body").data().child("extensions").child("native_tavern")
         // Simulate a user clicking the original panel button after a denied site request.
         ext.put("html",ext.str("html") + """

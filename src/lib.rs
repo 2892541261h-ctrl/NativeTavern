@@ -512,7 +512,6 @@ fn dispatch(c: &Connection, a: &V) -> Result<V> {
             }
         }
         "put" => db::put(c, a),
-        "seed" => db::seed(c, a),
         "create" => {
             let card = db::get(c, &nonempty(a, "card")?, "card")?;
             nonempty(import::data(&card), "name")?;

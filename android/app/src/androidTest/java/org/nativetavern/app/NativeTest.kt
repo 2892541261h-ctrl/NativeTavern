@@ -12,9 +12,8 @@ import uniffi.native_tavern.Tavern
 @RunWith(AndroidJUnit4::class)
 class NativeTest {
     @Test fun mockConversationAcrossUniFfi() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val core = Tavern(":memory:")
-        val sample = context.assets.open("card.json").bufferedReader().use { JSONObject(it.readText()) }
+        val sample = JSONObject(String(testFixtureBytes("card.json")))
         fun call(args: JSONObject) = decode(core.call(args.toString())) as JSONObject
         val card = call(obj("action" to "put","kind" to "card","body" to sample))
         val view = call(obj("action" to "create","card" to card.str("id")))

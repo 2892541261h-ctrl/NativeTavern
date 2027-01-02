@@ -48,31 +48,6 @@ pub fn put(c: &Connection, a: &V) -> Result<V> {
     }
     Ok(json!({"id":id,"report":report}))
 }
-/// Import the bundled starter library as one all-or-nothing operation.
-/// A process death during first launch must not leave a partial library that
-/// suppresses the remaining starter records on the next launch.
-pub fn seed(c: &Connection, a: &V) -> Result<V> {
-    let populated: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM library)", [], |r| r.get(0))?;
-    if populated {
-        return Ok(json!({"seeded":false}));
-    }
-    let expected = ["card", "book", "preset", "persona"];
-    let items = arr(&a["items"]);
-    if items.len() != expected.len() {
-        return Err("默认资料不完整".into());
-    }
-    let mut kinds = BTreeSet::new();
-    for item in items {
-        let kind = s(item, "kind");
-        if !expected.contains(&kind) || !kinds.insert(kind) || !item["body"].is_object() {
-            return Err("默认资料无效".into());
-        }
-    }
-    for item in items {
-        put(c, item)?;
-    }
-    Ok(json!({"seeded":true,"count":items.len()}))
-}
 pub fn load(c: &Connection, id: &str) -> Result<Save> {
     let raw: String = c.query_row("SELECT body FROM saves WHERE id=?", [id], |r| r.get(0))?;
     let mut save: Save = serde_json::from_str(&raw)?;

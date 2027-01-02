@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.widget.EditText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.asImageBitmap
@@ -27,17 +28,24 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun EditTextDialog(title: String, initial: String, dismiss: () -> Unit, save: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
+    val large = initial.length >= LARGE_DOCUMENT_CHARS
+    var document by remember(initial) { mutableStateOf<EditText?>(null) }
     var error by remember { mutableStateOf("") }
     Dialog(onDismissRequest = dismiss,properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             Column(Modifier.padding(18.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title,style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(value,{ value = it },Modifier.weight(1f).fillMaxWidth())
+                val field = Modifier.weight(1f).fillMaxWidth()
+                if (large) {
+                    DocumentEditor(initial,field) { document = it }
+                } else {
+                    OutlinedTextField(value,{ value = it },field)
+                }
                 if (error.isNotEmpty()) Text(error,color = MaterialTheme.colorScheme.error)
                 Tools {
                     Action("取消",onClick = dismiss)
-                    Button(onClick = {
-                        try { save(value); dismiss() }
+                    Button(enabled = !large || document != null,onClick = {
+                        try { save(document?.text?.toString() ?: value); dismiss() }
                         catch (e: Exception) { error = e.message ?: "格式错误" }
                     }) { Text("保存") }
                 }
@@ -130,7 +138,6 @@ internal fun Cards(vm: TavernModel) {
                         "data" to obj("name" to "新角色","personality" to "","description" to "",
                             "scenario" to "","first_mes" to "","tags" to JSONArray(),"alternate_greetings" to JSONArray())))
                 }) { Text("创建角色") }
-                Action("导入 EC 示例卡",!vm.busy) { vm.importEcSample() }
             }
         }
         items(cards,key = { it.str("id") }) { item ->

@@ -20,12 +20,12 @@ android {
         ndk { abiFilters += listOf("arm64-v8a","x86_64","armeabi-v7a") }
     }
     buildFeatures { compose = true }
+    sourceSets["androidTest"].assets.srcDir(rootProject.file("samples"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    sourceSets["main"].assets.srcDir(rootProject.file("samples"))
     lint { abortOnError = true }
 }
 dependencies {

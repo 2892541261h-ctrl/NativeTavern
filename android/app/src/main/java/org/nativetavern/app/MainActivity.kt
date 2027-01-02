@@ -176,8 +176,8 @@ private fun Saves(vm: TavernModel) {
         if (saves.isEmpty() && (query.isNotBlank() || favorites)) item {
             Hint("没有符合条件的存档")
         } else if (saves.isEmpty()) item {
-            Section("每段故事，独立保存","选择角色卡开始故事。初次体验可直接使用本地演示模型。") {
-                Button(onClick = { vm.page = 1 }) { Text("浏览角色卡") }
+            Section("从一张角色卡开始","新安装不会导入示例角色或聊天记录。导入自己的角色卡，或先创建空白角色。") {
+                Button(onClick = { vm.page = 1 }) { Text("导入或创建角色") }
             }
         }
         items(saves,key = { it.str("id") }) { save ->

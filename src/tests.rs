@@ -152,19 +152,20 @@ fn ejs_and_regex() {
 fn offline_chat_and_simulation() {
     let (app, save) = fixture();
     let a = json!({"id":save.id,"revision":1,"action":"send","text":"钥匙"});
-    let out = app.run(&a, "", &|_| {}).unwrap();
+    let out = app.run(&a, "", "", &|_| {}).unwrap();
     assert_eq!(out["pending"], 2);
     let next = json!({"id":save.id,"revision":2,"action":"simulate"});
-    let simulated = app.run(&next, "", &|_| {}).unwrap();
+    let simulated = app.run(&next, "", "", &|_| {}).unwrap();
     assert!(simulated["pending"].is_null());
     assert_eq!(simulated["player"]["铜钥匙"][1]["text"], "玩家持有铜钥匙");
-    assert!(app.run(&next, "", &|_| {}).is_err());
+    assert!(app.run(&next, "", "", &|_| {}).is_err());
     let regen = json!({"id":save.id,"revision":3,"action":"regenerate"});
-    let new = app.run(&regen, "", &|_| {}).unwrap();
+    let new = app.run(&regen, "", "", &|_| {}).unwrap();
     assert!(new["player"]["铜钥匙"].is_null());
     let simulated = app
         .run(
             &json!({"id":save.id,"revision":4,"action":"simulate"}),
+            "",
             "",
             &|_| {},
         )
@@ -177,6 +178,7 @@ fn offline_chat_and_simulation() {
         .run(
             &json!({"id":save.id,"revision":6,"action":"simulate"}),
             "",
+            "",
             &|_| {},
         )
         .unwrap();
@@ -186,7 +188,7 @@ fn offline_chat_and_simulation() {
 fn cancelled_generation_does_not_commit() {
     let (app, save) = fixture();
     let a = json!({"id":save.id,"revision":1,"action":"send","text":"停下"});
-    assert!(app.run(&a, "", &|_| app.stop()).is_err());
+    assert!(app.run(&a, "", "", &|_| app.stop()).is_err());
     assert_eq!(
         app.transaction(|c| db::load(c, &save.id)).unwrap().revision,
         1
@@ -237,7 +239,7 @@ fn interrupted_story_reopens_and_recomputes_history() -> Result<()> {
     let app = Tavern::new(name.clone());
     app.transaction(|c| db::restore(c, &archive))?;
     let request = |action: &str, revision: i64| json!({"id":save.id,"revision":revision,"action":action,"text":"钥匙"});
-    let sent = app.run(&request("send", 1), "", &|_| {})?;
+    let sent = app.run(&request("send", 1), "", "", &|_| {})?;
     let turn = &sent["save"]["turns"][2]["id"];
     drop(app);
     let app = Tavern::new(name);
@@ -247,15 +249,15 @@ fn interrupted_story_reopens_and_recomputes_history() -> Result<()> {
     );
     let mut bad = request("simulate", 2);
     bad["connection"] = json!("missing");
-    assert!(app.run(&bad, "", &|_| {}).is_err());
-    let before = app.run(&request("simulate", 2), "", &|_| {})?;
+    assert!(app.run(&bad, "", "", &|_| {}).is_err());
+    let before = app.run(&request("simulate", 2), "", "", &|_| {})?;
     assert!(!before["player"]["铜钥匙"].is_null());
     let mut edit = request("edit", 3);
     edit["turn"] = turn.clone();
     edit["text"] = json!("她把钥匙锁进抽屉。");
     let edited = app.transaction(|c| dispatch(c, &edit))?;
     assert!(edited["player"]["铜钥匙"].is_null());
-    let after = app.run(&request("simulate", 4), "", &|_| {})?;
+    let after = app.run(&request("simulate", 4), "", "", &|_| {})?;
     assert!(after["player"]["铜钥匙"].is_null());
     assert!(!after["world"].to_string().contains("玩家持有铜钥匙"));
     let mut hide = request("hide", 5);

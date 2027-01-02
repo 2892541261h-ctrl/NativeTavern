@@ -8,18 +8,35 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.native_tavern.Tavern
 
-/** Uses the shipped sample on a fresh emulator. No model credentials or network required. */
+/** Seeds source fixtures into an isolated test database. No fixture is bundled in the app APK. */
 @RunWith(AndroidJUnit4::class)
 class StoryTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     // Software emulation can spend tens of seconds loading the tokenizer.
     private val timeout = InstrumentationRegistry.getArguments().getString("storyTimeoutMs")
         ?.toLongOrNull()?.takeIf { it > 0 } ?: 20_000L
+
+    @Before fun installTestFixtures() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }
+        ui.waitUntil(timeout) { !vm.busy }
+        val core = Tavern(ui.activity.getDatabasePath("tavern.db").path)
+        val blank = obj("format" to "NativeTavern/1","library" to JSONArray(),"saves" to JSONArray(),
+            "events" to JSONObject(),"ec_log" to JSONObject())
+        decode(core.call(obj("action" to "restore","backup" to blank).toString()))
+        for (kind in listOf("card","book","preset","persona")) {
+            vm.put(kind,testFixture("$kind.json"))
+            ui.waitUntil(timeout) { !vm.busy && vm.entries(kind).isNotEmpty() }
+        }
+    }
 
     @Test fun inspectCancelAndConfirmOnlyTheCheckedBackup() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }

@@ -13,6 +13,17 @@ import androidx.compose.ui.window.DialogProperties
 import org.json.JSONArray
 import org.json.JSONObject
 
+// A PNG's base64 image can be much larger than the editable JSON. Skip it
+// before serializing the private draft and keep the original string intact.
+internal fun JSONObject.editorFields(): JSONObject {
+    if (!has("_avatar_png")) return this
+    return JSONObject(this, keys().asSequence().filterNot { it == "_avatar_png" }.toList().toTypedArray())
+}
+
+internal fun JSONObject.withEditorAvatar(source: JSONObject) = apply {
+    source.opt("_avatar_png")?.let { put("_avatar_png", it) }
+}
+
 /** All controls edit a private copy. Unrecognized fields never pass through a lossy DTO. */
 @Composable
 internal fun ObjectEditor(
@@ -22,7 +33,9 @@ internal fun ObjectEditor(
     save: (JSONObject) -> Unit,
     fields: @Composable (JSONObject) -> Unit
 ) {
-    var draft by remember(original) { mutableStateOf(original.cloneJson()) }
+    var draft by remember(original) {
+        mutableStateOf(original.editorFields().cloneJson().withEditorAvatar(original))
+    }
     var raw by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var problems by remember { mutableStateOf(setOf<String>()) }
@@ -54,12 +67,9 @@ internal fun ObjectEditor(
         }
     }
     if (raw) {
-        val editable = draft.cloneJson()
-        val avatar = editable.remove("_avatar_png")
-        EditTextDialog("高级 JSON · 应用后请保存",editable.toString(2),{ raw = false }) { value ->
-            val updated = readJsonObject(value)
-            if (avatar != null) updated.put("_avatar_png",avatar)
-            draft = updated
+        val initial = remember(draft) { draft.editorFields().toString(2) }
+        EditTextDialog("高级 JSON · 应用后请保存",initial,{ raw = false }) { value ->
+            draft = readJsonObject(value).withEditorAvatar(draft)
             problems = emptySet()
         }
     }

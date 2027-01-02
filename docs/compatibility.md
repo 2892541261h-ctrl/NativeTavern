@@ -41,4 +41,4 @@ AI 回复和聊天模板按存档角色名读取变量。面板、STscript 和�
 - eventOn、eventOnce、eventRemoveListener 订阅或取消面板事件。panel_ready 在加载时发出。message_received 与 generation_ended 依当前快照重放，重复打开可能再次触发。
 - request(url) 通过原生代理向卡片 sites 所声明且用户逐站批准的 HTTPS 网站发起 GET。禁止重定向，响应最多 64 KiB。网址可能包含可见聊天和变量，设置中可撤销全部授权。
 
-示例见[角色卡](../samples/card.json)、[世界书](../samples/book.json)、[预设](../samples/preset.json)及[面板脚本](../samples/tide.js)。变量更新示例为 `<UpdateVariable>[{"op":"replace","path":"/灯火","value":0}]</UpdateVariable>`。
+仓库中的角色卡、世界书、预设和面板脚本样例仅用于开发检查，不随 APK 分发。变量更新示例为 `<UpdateVariable>[{"op":"replace","path":"/灯火","value":0}]</UpdateVariable>`。
