@@ -54,3 +54,12 @@ let calls=0;
 api.eventOnce("panel_ready",()=>calls++);
 listeners.DOMContentLoaded(); listeners.DOMContentLoaded();
 check(calls===1,"one-shot events");
+
+const typed={__state:{messages:[],variables:{entities:{"a/b":{components:{state:{place:"岸",items:["灯"]}}}}}},
+    parent,addEventListener(){}};
+new Function("window",new TextDecoder().decode(js))(typed);
+typed.updateVariablesWith(vars=>{vars.entities["a/b"].components.state.place="船";});
+const changed=sent[sent.length-1].patch;
+check(changed.length===1 && changed[0].path==="/entities/a~1b/components/state/place" &&
+      changed[0].value==="船","preserve filtered siblings");
+print("helper: nested updates preserve filtered fields");

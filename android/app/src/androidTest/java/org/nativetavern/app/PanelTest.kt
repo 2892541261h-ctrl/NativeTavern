@@ -28,6 +28,7 @@ class PanelTest {
             <script>
             eventOn("panel_ready", async messages => {
                 if (messages.length !== 1 || messages[0].message !== "可见" || getVariables().灯火 !== 1) return;
+                if (getVariables().secret !== undefined) return;
                 try { await request("https://example.org/"); }
                 catch (error) {
                     if (error.message === "未授权") document.querySelectorAll("button")[1].click();
@@ -40,7 +41,8 @@ class PanelTest {
             vm.session = obj(
                 "save" to obj("id" to "panel-test","card" to card.str("id"),"revision" to 1,
                     "turns" to JSONArray().put(obj("role" to "assistant")).put(obj("hidden" to true))),
-                "world" to obj("variables" to ext.child("variables")),
+                "world" to obj("variables" to ext.child("variables").cloneJson().put("secret",true)),
+                "panel_variables" to ext.child("variables"),
                 "display" to JSONArray().put("可见").put("不可见")
             )
             ui.activity.setContent { MaterialTheme { Page { ScriptPanel(vm) } } }

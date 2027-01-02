@@ -1,6 +1,6 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-fn fixture() -> (Arc<Tavern>, Save) {
+pub(super) fn fixture() -> (Arc<Tavern>, Save) {
     let engine = Tavern::new(":memory:".into());
     let save = engine
         .transaction(|c| {
@@ -204,6 +204,31 @@ fn continuation_merges_variable_blocks_in_order() {
 }
 
 #[test]
+fn reply_stream_hides_split_mvu_tags_and_preserves_prose() {
+    for (raw, expected) in [
+        (
+            "甲<UpdateVariable>[]</UpdateVariable>乙<UpdateVariable><JSONPatch>[]</JSONPatch></UpdateVariable>丙",
+            "甲乙丙",
+        ),
+        ("甲<UpdateVariable>坏补丁</UpdateVariable>乙", "甲乙"),
+        ("甲<UpdateVariable>没有结束</UpdateVari", "甲"),
+        ("甲<UpdateVarX乙<UpdateVari", "甲<UpdateVarX乙<UpdateVari"),
+        ("甲<<UpdateVariable>[]</UpdateVariable>乙", "甲<乙"),
+    ] {
+        let mut visible = VisibleReply::default();
+        let mut live = String::new();
+        for ch in raw.chars() {
+            visible.push(ch.encode_utf8(&mut [0; 4]), |part| live.push_str(part));
+            assert!(expected.starts_with(&live));
+        }
+        visible.finish(|part| live.push_str(part));
+        assert_eq!(live, expected);
+        assert_eq!(Turn::new("assistant", raw.into()).spoken(), expected);
+        assert_eq!(Turn::new("user", raw.into()).spoken(), raw);
+    }
+}
+
+#[test]
 fn interrupted_story_reopens_and_recomputes_history() -> Result<()> {
     let path = std::env::temp_dir().join(format!("nt-{}.sqlite", uid()));
     let (seed, save) = fixture();
@@ -257,7 +282,62 @@ fn incomplete_archive_cannot_erase_history() -> Result<()> {
     archive = original.clone();
     archive["events"][save.id.as_str()][0]["patch"][0]["value"]["name"] = json!("不同版本");
     assert!(app.transaction(|c| db::restore(c, &archive)).is_err());
+    for key in ["events", "ec_log"] {
+        let mut orphan = original.clone();
+        orphan[key]["orphan"] = json!([]);
+        assert!(
+            app.transaction(|c| db::restore(c, &orphan)).is_err(),
+            "{key}"
+        );
+    }
+    let mut truncated = original.clone();
+    truncated["saves"] = json!([]);
+    assert!(app.transaction(|c| db::restore(c, &truncated)).is_err());
     assert_eq!(app.transaction(|c| db::list(c, true))?, original);
+    Ok(())
+}
+
+#[test]
+fn backup_preview_uses_real_restore_without_touching_the_open_database() -> Result<()> {
+    let (source, mut save) = fixture();
+    let (live, other) = fixture();
+    let before = live.transaction(|c| db::list(c, true))?;
+    source.transaction(|c| {
+        save.write_variables("user", &json!({"action":"ec_correct","path":"/序号","value":u64::MAX}))?;
+        db::persist(c,&mut save,"ec_correct")?;
+        let mut branch = save.fork(0);
+        db::persist(c,&mut branch,"branch")?;
+        dispatch(c,&json!({"action":"import","kind":"card","bytes":STANDARD.encode(include_bytes!("../tests/v2.png"))}))?;
+        Ok(())
+    })?;
+    let call = |app: &Tavern, input: V| -> V {
+        serde_json::from_str(&app.call(input.to_string())).unwrap()
+    };
+    let export = json!({"action":"backup","as_json":true});
+    let raw = call(&source, export.clone())["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(raw.contains("18446744073709551615"));
+    let preview = json!({"action":"inspect_backup","backup":format!("\u{feff}{raw}")});
+    let summary = call(&live, preview.clone());
+    assert_eq!(
+        summary,
+        json!({"ok":{"library":2,"originals":1,"saves":2,"messages":2,"events":3,"legacy":false}})
+    );
+    let mut broken: V = serde_json::from_str(&raw)?;
+    broken["events"][&save.id][1]["revision"] = json!(42);
+    for invalid in [json!("{"), json!(raw.clone() + " trailing"), broken] {
+        for action in ["inspect_backup", "restore"] {
+            assert!(call(&live, json!({"action":action,"backup":invalid}))["error"].is_string());
+        }
+    }
+    assert_eq!(live.transaction(|c| db::list(c, true))?, before);
+    assert!(live.transaction(|c| db::load(c, &other.id)).is_ok());
+    let mut confirm = preview;
+    confirm["action"] = json!("restore");
+    assert!(call(&live, confirm)["ok"].is_object());
+    assert_eq!(call(&live, export)["ok"], raw);
     Ok(())
 }
 
@@ -350,16 +430,28 @@ fn full_archive_round_trip_preserves_settings_and_story() -> Result<()> {
 
 #[test]
 fn migration_backs_up_real_wal_db_and_keeps_failed_source() -> Result<()> {
-    for broken in [false, true] {
+    for (version, broken) in [
+        (1, false),
+        (2, false),
+        (2, true),
+        (3, false),
+        (3, true),
+        (4, false),
+        (4, true),
+    ] {
         let dir = std::env::temp_dir().join(uid());
         std::fs::create_dir(&dir)?;
         let path = dir.join("story.db");
-        let (engine, save) = fixture();
+        let (engine, mut save) = fixture();
+        save.actor.clear();
+        save.turns[0].choices[0] = r#"守夜正文<UpdateVariable>[{"op":"add","path":"/线索","value":"变量载荷"}]</UpdateVariable>"#.into();
+        save.turns[0].script = json!([{"op":"replace","path":"/灯火","value":0}]);
         let archive = engine.transaction(|c| db::list(c, true))?;
         let c = Connection::open(&path)?;
-        c.execute_batch("PRAGMA journal_mode=WAL;")?;
+        c.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=0;",
+        )?;
         c.execute_batch(include_str!("../migrations/001.sql"))?;
-        c.execute_batch(include_str!("../migrations/002.sql"))?;
         let card = &archive["library"][0];
         c.execute(
             "INSERT INTO library VALUES(?,'card',?)",
@@ -374,13 +466,29 @@ fn migration_backs_up_real_wal_db_and_keeps_failed_source() -> Result<()> {
             "INSERT INTO snapshots VALUES(?,1,?)",
             rusqlite::params![save.id, if broken { "{}" } else { &raw }],
         )?;
-        let event = &archive["events"][save.id.as_str()][0];
+        let event = json_patch::diff(&V::Null, &json!(save));
         c.execute(
             "INSERT INTO events(save_id,revision,action,payload) VALUES(?,1,'create',?)",
-            rusqlite::params![save.id, event["patch"].to_string()],
+            rusqlite::params![save.id, serde_json::to_string(&event)?],
         )?;
-        drop(c);
+        if version >= 2 {
+            c.execute_batch(include_str!("../migrations/002.sql"))?;
+        }
+        if version >= 3 {
+            c.execute_batch(include_str!("../migrations/003.sql"))?;
+            ec::write(&c, &save)?;
+            c.execute(
+                "INSERT INTO originals VALUES(?,'json',?,'[]')",
+                rusqlite::params![save.card, include_bytes!("../samples/card.json").as_slice()],
+            )?;
+        }
+        if version >= 4 {
+            c.execute_batch(include_str!("../migrations/004.sql"))?;
+        }
+        // Keep this connection open so the upgrade really sees committed WAL rows.
+        assert!(path.with_extension("db-wal").metadata()?.len() > 0);
         let opened = db::open(path.to_str().unwrap());
+        drop(c);
         let backup = std::fs::read_dir(&dir)?
             .flatten()
             .map(|e| e.path())
@@ -388,27 +496,55 @@ fn migration_backs_up_real_wal_db_and_keeps_failed_source() -> Result<()> {
             .unwrap();
         let v = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, usize>(0));
         let old = Connection::open(backup)?;
-        assert_eq!(v(&old)?, 2);
+        assert_eq!(v(&old)?, version);
         assert_eq!(
             old.query_row("SELECT body FROM saves", [], |r| r.get::<_, String>(0))?,
             raw
         );
+        if version >= 2 {
+            assert_eq!(
+                db::search(&old, "变量载荷")?[&save.id]["turn"],
+                save.turns[0].id
+            );
+        }
         drop(old);
         if broken {
             assert!(opened.is_err());
             let old = Connection::open(&path)?;
-            assert_eq!(v(&old)?, 2);
+            assert_eq!(v(&old)?, version);
             assert_eq!(
                 old.query_row("SELECT body FROM saves", [], |r| r.get::<_, String>(0))?,
                 raw
             );
         } else {
             let upgraded = opened?;
-            assert_eq!(v(&upgraded)?, 3);
+            assert_eq!(v(&upgraded)?, 5);
             assert_eq!(json!(db::load(&upgraded, &save.id)?), json!(save));
+            assert_eq!(
+                db::search(&upgraded, "守夜正文")?[&save.id]["turn"],
+                save.turns[0].id
+            );
+            assert_eq!(db::search(&upgraded, "变量载荷")?, object());
+            ledger::verify(&upgraded, &save)?;
+            if version >= 3 {
+                assert_eq!(
+                    upgraded.query_row("SELECT bytes FROM originals", [], |r| r
+                        .get::<_, Vec<u8>>(0))?,
+                    include_bytes!("../samples/card.json")
+                );
+            }
             assert!(arr(&ec::components(&upgraded, &save.id)?)
                 .iter()
-                .any(|x| x["name"] == "灯火" && x["owner"] == "script"));
+                .any(|x| x["name"] == "灯火" && x["owner"] == "script" && x["value"] == 0));
+            let select = |index, revision| {
+                dispatch(
+                    &upgraded,
+                    &json!({"id":save.id,"revision":revision,"action":"select","turn":save.turns[0].id,"index":index}),
+                )
+            };
+            assert_eq!(select(1, 1)?["world"]["variables"]["灯火"], 1);
+            assert_eq!(select(0, 2)?["world"]["variables"]["灯火"], 0);
+            ledger::verify(&upgraded, &db::load(&upgraded, &save.id)?)?;
         }
         std::fs::remove_dir_all(dir)?;
     }

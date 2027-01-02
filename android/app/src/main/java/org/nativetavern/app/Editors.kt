@@ -57,7 +57,7 @@ internal fun ObjectEditor(
         val editable = draft.cloneJson()
         val avatar = editable.remove("_avatar_png")
         EditTextDialog("高级 JSON · 应用后请保存",editable.toString(2),{ raw = false }) { value ->
-            val updated = JSONObject(value)
+            val updated = readJsonObject(value)
             if (avatar != null) updated.put("_avatar_png",avatar)
             draft = updated
             problems = emptySet()

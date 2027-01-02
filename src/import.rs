@@ -146,6 +146,7 @@ pub fn parse(a: &V) -> Result<(V, V)> {
         }
         "settings" => {
             body = json!({"chat":s(&body,"chat"),"simulation":s(&body,"simulation"),
+            "embedding":s(&body,"embedding"),"semantic_memory":body["semantic_memory"].as_bool().unwrap_or(false),
             "theme":s(&body,"theme"),"dynamic":body["dynamic"].as_bool().unwrap_or(true),
             "font":body["font"].as_u64().unwrap_or(16).clamp(12,28),"background":s(&body,"background")})
         }

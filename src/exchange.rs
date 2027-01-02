@@ -95,6 +95,18 @@ fn report(kind: &str, body: &V, format: &str, warnings: &V) -> V {
             "chara_card_v2" => "V2 角色卡",
             _ => "V1 或通用角色卡",
         }));
+        let native = &ext["native_tavern"];
+        if let Some(schemas) = native.get("schemas") {
+            let vars = native.get("variables").cloned().unwrap_or_else(object);
+            match schema::validate(schemas, &vars) {
+                Ok(()) => notes.push(json!(format!(
+                    "EC 组件规则 {} 项，实体 {} 个",
+                    schemas.as_object().map_or(0, |m| m.len()),
+                    vars["entities"].as_object().map_or(0, |m| m.len())
+                ))),
+                Err(e) => notes.push(json!(format!("EC 规则或初值无效，请在新建存档前修正。{e}"))),
+            }
+        }
         let entries = &d["character_book"]["entries"];
         notes.push(json!(format!(
             "内嵌世界书 {} 条",

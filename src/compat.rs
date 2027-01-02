@@ -100,7 +100,7 @@ pub fn command(save: &mut Save, line: &str) -> Result<String> {
     if line.len() > 16384 || line.split('|').count() > 64 {
         return Err("命令过长".into());
     }
-    let mut vars = save.world()?.variables;
+    let mut vars = schema::visible(&save.schemas, &save.world()?.variables, "player");
     let mut pipe = String::new();
     let mut patch = vec![];
     for part in line.split('|') {
@@ -134,13 +134,15 @@ pub fn command(save: &mut Save, line: &str) -> Result<String> {
                     .as_str()
                     .map_or_else(|| next.to_string(), str::to_owned);
                 vars[key] = next.clone();
-                patch.push(json!({"op":"add","path":format!("/{}",key.replace('~',"~0").replace('/',"~1")),"value":next}));
+                patch.push(
+                    json!({"op":"add","path":format!("/{}",variables::escape(key)),"value":next}),
+                );
             }
             _ => return Err(format!("尚不支持命令 {cmd}").into()),
         }
     }
     if !patch.is_empty() {
-        save.modify(&json!({"action":"script","patch":patch}))?
+        save.write_variables("command", &json!({"patch":patch}))?
     }
     Ok(pipe)
 }

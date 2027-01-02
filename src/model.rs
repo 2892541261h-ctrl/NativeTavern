@@ -9,7 +9,7 @@ struct Stream {
     done: bool,
 }
 impl Stream {
-    fn push(&mut self, chunk: &[u8], emit: &dyn Fn(&str)) -> Result<()> {
+    fn push(&mut self, chunk: &[u8], emit: &mut dyn FnMut(&str)) -> Result<()> {
         self.buf.extend_from_slice(chunk);
         while let Some(end) = self.buf.iter().position(|x| *x == b'\n') {
             let line: Vec<u8> = self.buf.drain(..=end).collect();
@@ -40,7 +40,7 @@ async fn mock(
     body: &V,
     simulation: bool,
     alternative: bool,
-    emit: &dyn Fn(&str),
+    emit: &mut dyn FnMut(&str),
 ) -> Result<String> {
     let input = arr(&body["messages"])
         .iter()
@@ -83,7 +83,7 @@ pub async fn complete(
     secret: &str,
     body: V,
     simulation: bool,
-    emit: &dyn Fn(&str),
+    emit: &mut dyn FnMut(&str),
 ) -> Result<String> {
     let url = s(config, "url");
     if url == "mock" {
@@ -107,7 +107,7 @@ async fn post(
     secret: &str,
     mut body: V,
     simulation: bool,
-    emit: &dyn Fn(&str),
+    emit: &mut dyn FnMut(&str),
 ) -> Result<String> {
     let url = s(config, "url");
     let base = url.trim_end_matches('/');
@@ -130,8 +130,8 @@ async fn post(
             .headers()
             .get("content-type")
             .and_then(|h| h.to_str().ok())
-            .unwrap_or("")
-            .contains("application/json");
+            .and_then(|h| h.split(';').next())
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
     let mut stream = Stream::default();
     let mut size = 0;
     while let Some(chunk) = response.chunk().await.map_err(|_| "连接中断")? {
@@ -180,12 +180,24 @@ fn non_streaming_reply() {
 #[test]
 fn split_utf8_and_multiple_frames() {
     let mut stream = Stream::default();
-    let bytes=": ping\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"钥匙\"}}]}\r\n\r\ndata: [DONE]\n\n";
+    let payload = json!({"choices":[{"delta":{"content":"钥<UpdateVariable>[\"private\"]</UpdateVariable>匙"}}]});
+    let bytes = format!(": ping\r\n\r\ndata: {payload}\r\n\r\ndata: [DONE]\n\n");
+    let mut visible = crate::state::VisibleReply::default();
+    let mut displayed = String::new();
     for part in bytes.as_bytes().chunks(1) {
-        stream.push(part, &|_| {}).unwrap()
+        stream
+            .push(part, &mut |piece| {
+                visible.push(piece, |text| displayed.push_str(text))
+            })
+            .unwrap()
     }
+    visible.finish(|text| displayed.push_str(text));
     assert!(stream.done);
-    assert_eq!(stream.text, "钥匙")
+    assert_eq!(
+        stream.text,
+        "钥<UpdateVariable>[\"private\"]</UpdateVariable>匙"
+    );
+    assert_eq!(displayed, "钥匙");
 }
 
 #[cfg(test)]
@@ -198,8 +210,9 @@ mod transport {
     async fn exchange(
         model: &'static str,
         simulation: bool,
+        content_type: &'static str,
         response: &'static str,
-    ) -> Result<String> {
+    ) -> Result<(String, String)> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         let mock = std::thread::spawn(move || {
@@ -225,14 +238,9 @@ mod transport {
             assert_eq!(actual["model"], model);
             assert_eq!(actual["stream"], !simulation);
             assert!(!actual.to_string().contains("test-only"));
-            let kind = if simulation {
-                "application/json"
-            } else {
-                "text/event-stream"
-            };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nConnection: close\r\n\r\n{response}"
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n{response}"
             )
             .unwrap();
         });
@@ -242,34 +250,115 @@ mod transport {
             .build()?;
         let suffix = if simulation { "/chat/completions" } else { "/" };
         let config = json!({"model":model,"url":format!("http://{addr}/v1{suffix}")});
+        let mut visible = crate::state::VisibleReply::default();
+        let mut displayed = String::new();
         let result = post(
             &client,
             &config,
             "test-only",
             json!({"stream":!simulation}),
             simulation,
-            &|_| {},
+            &mut |piece| visible.push(piece, |text| displayed.push_str(text)),
         )
         .await;
         mock.join().unwrap();
-        result
+        let raw = result?;
+        visible.finish(|text| displayed.push_str(text));
+        Ok((raw, displayed))
     }
 
     #[tokio::test]
     async fn different_models_and_interrupted_stream() -> Result<()> {
         let sse =
             "data: {\"choices\":[{\"delta\":{\"content\":\"雾港\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n";
-        assert_eq!(exchange("story", false, sse).await?, "雾港");
+        assert_eq!(
+            exchange("story", false, "text/event-stream", sse).await?.0,
+            "雾港"
+        );
         let raw = r#"{"choices":[{"message":{"content":"{\"facts\":{},\"memories\":[]}"}}]}"#;
-        let delta: Delta = serde_json::from_str(&exchange("simulation", true, raw).await?)?;
+        let (reply, displayed) = exchange("simulation", true, "application/json", raw).await?;
+        let delta: Delta = serde_json::from_str(&reply)?;
         delta.validate(&[])?;
+        assert!(displayed.is_empty());
         assert!(exchange(
             "interrupted",
             false,
+            "text/event-stream",
             "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
         )
         .await
         .is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sse_transport_delivers_only_visible_reply_text() -> Result<()> {
+        let sse = r#"data: {"choices":[{"delta":{"content":"雾港<UpdateVar"}}]}
+
+data: {"choices":[{"delta":{"content":"iable>[\"private\"]</Update"}}]}
+
+data: {"choices":[{"delta":{"content":"Variable>灯塔"}}]}
+
+data: [DONE]
+
+"#;
+        let (reply, displayed) = exchange("story", false, "text/event-stream", sse).await?;
+        assert_eq!(
+            reply,
+            "雾港<UpdateVariable>[\"private\"]</UpdateVariable>灯塔"
+        );
+        assert_eq!(displayed, "雾港灯塔");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn chat_accepts_json_response_with_case_insensitive_media_type() -> Result<()> {
+        let raw = r#"{"choices":[{"message":{"content":"雾港"}}]}"#;
+        let (reply, displayed) =
+            exchange("story", false, "Application/JSON; charset=utf-8", raw).await?;
+        assert_eq!(reply, "雾港");
+        assert_eq!(displayed, reply);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn production_client_rejects_plain_http_before_connecting() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let address = listener.local_addr()?;
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            while std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut socket, _)) => {
+                        write!(
+                            socket,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{{\"choices\":[{{\"message\":{{\"content\":\"unexpected\"}}}}]}}"
+                        )
+                        .unwrap();
+                        return true;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("local listener failed: {error}"),
+                }
+            }
+            false
+        });
+        let result = complete(
+            &json!({"url":format!("http://{address}/v1"),"model":"story"}),
+            "",
+            json!({"messages":[],"stream":true}),
+            false,
+            &mut |_| {},
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(
+            !server.join().unwrap(),
+            "production client connected over HTTP"
+        );
         Ok(())
     }
 }

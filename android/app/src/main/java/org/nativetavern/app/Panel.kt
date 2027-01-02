@@ -51,7 +51,7 @@ internal fun panelState(session: JSONObject, messageId:String = ""): JSONObject 
             "message" to session.getJSONArray("display").getString(i)))
     }
     val index = turns.filterNot { it.optBoolean("hidden") }.indexOfFirst { it.str("id")==messageId }
-    return obj("variables" to session.child("world").child("variables"),"messages" to messages)
+    return obj("variables" to session.child("panel_variables"),"messages" to messages)
         .apply { if (messageId.isNotEmpty() && index>=0) put("current",index) }
 }
 

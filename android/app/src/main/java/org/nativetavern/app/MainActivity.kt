@@ -58,6 +58,7 @@ private fun TavernApp(vm: TavernModel) {
             background = Color(0xFFFAF9F4), surface = Color(0xFFFAF9F4))
     }
     MaterialTheme(colorScheme = scheme) {
+        vm.restoreSummary?.let { RestoreDialog(vm,it) }
         vm.inspection?.let { info ->
             AlertDialog(onDismissRequest = { vm.cancelImport() },title = { Text("导入兼容性报告") },text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,6 +91,8 @@ private fun TavernApp(vm: TavernModel) {
         }) { padding ->
             Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!vm.chat && vm.phase.isNotBlank())
+                    Text(vm.phase,Modifier.padding(horizontal = 16.dp, vertical = 4.dp),style = MaterialTheme.typography.bodySmall)
                 if (vm.chat) Conversation(vm) else {
                     Row(Modifier.padding(horizontal = 20.dp,vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(labels[vm.page]),style = MaterialTheme.typography.headlineMedium,
@@ -205,9 +208,10 @@ private fun Conversation(vm: TavernModel) {
     var chosen by remember(save) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var deleting by remember { mutableStateOf<JSONObject?>(null) }
-    val shown = remember(save,query,starred) {
-        turns.withIndex().filter { (_,t) ->
-            (!starred || t.optBoolean("bookmark")) && t.selected().contains(query,true)
+    val display = vm.session.getJSONArray("display")
+    val shown = remember(save,display,query,starred) {
+        turns.withIndex().filter { (index,t) ->
+            (!starred || t.optBoolean("bookmark")) && display.getString(index).contains(query,true)
         }
     }
     var panel by remember(save.str("id")) { mutableStateOf(false) }
@@ -290,13 +294,13 @@ private fun Conversation(vm: TavernModel) {
                             shape = RoundedCornerShape(16.dp), color = if (user) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh) {
                             val label = if (t.optBoolean("hidden") && !expanded) "已隐藏 · 点击查看"
-                                else vm.session.getJSONArray("display").getString(index)
+                                else display.getString(index)
                             val html = if (user || expanded || t.optBoolean("hidden")) "" else messageHtml(label)
                             val size = vm.settings.optInt("font",16)
                             Text(if (html.isBlank()) label else messagePreview(label),Modifier.padding(14.dp),fontSize = size.sp,lineHeight = (size+9).sp)
                         }
                         if (!user && !t.optBoolean("hidden")) {
-                            val html = messageHtml(vm.session.getJSONArray("display").getString(index))
+                            val html = messageHtml(display.getString(index))
                             if (html.isNotBlank()) InlinePanel(vm,html,id)
                         }
                         if (options.length() > 1) Tools {

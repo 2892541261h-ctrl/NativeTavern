@@ -1,9 +1,11 @@
 use crate::*;
 use rusqlite::DatabaseName;
-const STEPS: [&str; 3] = [
+const STEPS: [&str; 5] = [
     include_str!("../migrations/001.sql"),
     include_str!("../migrations/002.sql"),
     include_str!("../migrations/003.sql"),
+    include_str!("../migrations/004.sql"),
+    include_str!("../migrations/005.sql"),
 ];
 fn verify(c: &Connection) -> Result<()> {
     if c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? != "ok"
@@ -26,7 +28,9 @@ fn upgrade(c: &Connection, version: usize) -> Result<()> {
         if save.id != r.get::<_, String>(0)? || save.revision != r.get::<_, i64>(1)? {
             return Err("迁移前存档版本不一致".into());
         }
-        ec::write(&tx, &save)?;
+        db::index(&tx, &save)?;
+        ledger::write(&tx, None, &save, "migration")?;
+        ledger::verify(&tx, &save)?;
         if json!(db::load(&tx, &save.id)?) != json!(save)
             || json!(db::replay(&tx, &save.id, save.revision)?) != json!(save)
         {

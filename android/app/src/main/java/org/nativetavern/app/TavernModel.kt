@@ -25,11 +25,13 @@ internal fun JSONObject.rows(key: String): List<JSONObject> {
 internal fun JSONObject.data() = optJSONObject("data") ?: this
 internal fun JSONObject.selected() = getJSONArray("choices").getString(getInt("selected"))
 internal fun JSONObject.title() = child("body").data().str("name").ifBlank {
-    child("body").str("scriptName").ifBlank { str("kind") + " · " + str("id").take(6) }
+    child("body").str("scriptName").ifBlank {
+        listOf(str("kind"),str("id").take(6)).filter(String::isNotBlank).joinToString(" · ")
+    }
 }
-internal fun JSONObject.cloneJson() = JSONObject(toString())
+internal fun JSONObject.cloneJson() = readJsonObject(toString())
 internal fun decode(raw: String): Any {
-    val response = JSONObject(raw)
+    val response = readJsonObject(raw)
     if (response.has("error")) error(response.getString("error"))
     return response.get("ok")
 }
@@ -47,6 +49,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     var queued by mutableStateOf("")
     var inspection by mutableStateOf<JSONObject?>(null)
     private var imported: JSONObject? = null
+    // Keep exactly the file we checked, even if the document provider changes
+    // or the activity is recreated while the confirmation dialog is open.
+    private class PendingRestore(val json: String, val summary: JSONObject)
+    private var pendingRestore by mutableStateOf<PendingRestore?>(null)
+    val restoreSummary get() = pendingRestore?.summary
     var notice by mutableStateOf("")
     var page by mutableIntStateOf(0)
     var chat by mutableStateOf(false)
@@ -83,12 +90,14 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         task {
             refresh()
             if (library.rows("library").isEmpty()) {
+                val defaults = JSONArray()
                 for (kind in listOf("card","book","preset","persona")) {
                     val body = withContext(Dispatchers.IO) {
                         JSONObject(app.assets.open("$kind.json").bufferedReader().use { it.readText() })
                     }
-                    call(obj("action" to "put", "kind" to kind, "body" to body))
+                    defaults.put(obj("kind" to kind, "body" to body))
                 }
+                call(obj("action" to "seed", "items" to defaults))
                 refresh()
             }
         }
@@ -109,7 +118,9 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
             queued = ""; draft = ""; focusTurn = ""
         }
         session = view
-        if (view.str("display_error").isNotEmpty()) notice = view.str("display_error")
+        val warning = listOf(view.str("ec_warning"),view.str("display_error"),view.str("retrieval_warning"))
+            .filter { it.isNotBlank() }.joinToString("\n")
+        if (warning.isNotBlank()) notice = warning
         lastEvent = ""
         debug = ""
     }
@@ -134,6 +145,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         debug = (call(args) as JSONObject).toString(2)
     }
     fun revisions(done: (JSONArray) -> Unit) = task { done(call(request("history")) as JSONArray) }
+    fun variableHistory(done: (JSONArray) -> Unit) = task {
+        val current = session
+        val records = call(request("ec_history")) as JSONArray
+        if (session === current) done(records)
+    }
     private suspend fun generate(action: String, text: String = "") {
         val sim = action == "simulate"
         phase = if (sim) "推演中" else "生成中"
@@ -142,7 +158,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         val req = request(action).put("connection",id).put("text",text)
         val response = withContext(Dispatchers.IO) {
             val key = if (id.isBlank()) "" else vault.read(id,entry(id).child("body").str("url"))
-            decode(core.generate(req.toString(), key, object : Listener {
+            val embeddingId = settings.str("embedding")
+            val embeddingKey = if (!sim && settings.optBoolean("semantic_memory") && embeddingId.isNotBlank()) {
+                vault.read(embeddingId,entry(embeddingId).child("body").str("url"))
+            } else ""
+            decode(core.generate(req.toString(), key, embeddingKey, object : Listener {
                 override fun token(piece: String) {
                     viewModelScope.launch(Dispatchers.Main) { if (phase == "生成中") stream += piece }
                 }
@@ -203,6 +223,10 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     fun grant(origin: String) { grants = grants + (save.str("card") + "|" + origin) }
     fun authorized(origin: String) = (save.str("card") + "|" + origin) in grants
     fun read(uri: Uri, kind: String) = task {
+        if (kind == "restore") {
+            cancelRestore()
+            phase = "正在校验备份"
+        }
         val bytes = withContext(Dispatchers.IO) {
             checkNotNull(app.contentResolver.openInputStream(uri)).use { input ->
                 val buffer = ByteArrayOutputStream()
@@ -217,20 +241,36 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
             }
         }
         if (kind == "restore") {
-            val backup = withContext(Dispatchers.Default) { JSONObject(String(bytes,Charsets.UTF_8)) }
-            library = call(obj("action" to "restore","backup" to backup)) as JSONObject
-            grants = emptySet()
-            activate(JSONObject()); chat = false; page = 0
-            withContext(Dispatchers.IO) { vault.clear() }
-            notice = "已恢复，请重新填写密钥"
+            val json = withContext(Dispatchers.Default) { bytes.decodeToString(throwOnInvalidSequence = true) }
+            val summary = call(obj("action" to "inspect_backup","backup" to json)) as JSONObject
+            pendingRestore = PendingRestore(json, summary)
         } else {
-            val request = withContext(Dispatchers.Default) {
-                obj("action" to "inspect","kind" to kind,"bytes" to Base64.encodeToString(bytes,Base64.NO_WRAP),
-                    "card" to save.str("card"))
-            }
-            inspection = call(request) as JSONObject
-            imported = request
+            inspectImport(kind,bytes)
         }
+    }
+    fun cancelRestore() { pendingRestore = null }
+    fun acceptRestore() = task {
+        val checked = pendingRestore ?: return@task
+        pendingRestore = null
+        phase = "正在恢复备份"
+        library = call(obj("action" to "restore","backup" to checked.json)) as JSONObject
+        grants = emptySet()
+        queued = ""; draft = ""; focusTurn = ""
+        activate(JSONObject()); chat = false; page = 0
+        withContext(Dispatchers.IO) { vault.clear() }
+        notice = "已恢复，请重新填写密钥"
+    }
+    fun importEcSample() = task {
+        val bytes = withContext(Dispatchers.IO) { app.assets.open("ec-card.json").use { it.readBytes() } }
+        inspectImport("card",bytes)
+    }
+    private suspend fun inspectImport(kind: String, bytes: ByteArray) {
+        val request = withContext(Dispatchers.Default) {
+            obj("action" to "inspect","kind" to kind,"bytes" to Base64.encodeToString(bytes,Base64.NO_WRAP),
+                "card" to save.str("card"))
+        }
+        inspection = call(request) as JSONObject
+        imported = request
     }
     fun cancelImport() { imported = null; inspection = null }
     fun acceptImport() = task {
@@ -277,9 +317,9 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         notice = "已导出升级前数据库，请妥善保管"
     }
     fun export(uri: Uri) = task {
-        val backup = call(obj("action" to "backup"))
+        val backup = call(obj("action" to "backup","as_json" to true)) as String
         withContext(Dispatchers.IO) {
-            val bytes = backup.toString().toByteArray()
+            val bytes = backup.toByteArray()
             require(bytes.size <= 64*1024*1024) { "备份超过当前恢复上限 64 MiB" }
             checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
         }

@@ -26,7 +26,7 @@ internal fun Studio(vm: TavernModel) {
     var correction by remember { mutableStateOf<JSONObject?>(null) }
     var memory by remember { mutableStateOf<JSONObject?>(null) }
     var fact by remember { mutableStateOf<JSONObject?>(null) }
-    var components by remember { mutableStateOf("") }
+    var components by remember(vm.session) { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
     Page {
         if (save.has("id")) {
@@ -37,7 +37,7 @@ internal fun Studio(vm: TavernModel) {
                     Action("历史版本") { vm.revisions { history = it } }
                 }
                 Tools {
-                    listOf("上下文","时间线","世界状态","互动面板").forEachIndexed { i,label ->
+                    listOf("上下文","时间线","世界状态","实体与变量","互动面板").forEachIndexed { i,label ->
                         FilterChip(tab == i,{ tab = i },label = { Text(label) })
                     }
                 }
@@ -82,12 +82,14 @@ internal fun Studio(vm: TavernModel) {
                     Action("新增事实",save.rows("turns").any { !it.optBoolean("hidden") }) {
                         fact = obj("key" to "","value" to obj("kind" to "事件","text" to "","known" to JSONArray()))
                     }
+                    Action("管理变量与查看记录") { tab = 3 }
                     Action("查看实体与组件") { vm.showComponents { components = it } }
                     if (components.isNotBlank()) SelectionContainer { Text(components,fontSize = 13.sp) }
                     Text("脚本变量",fontWeight = FontWeight.Bold)
                     SelectionContainer { Text(world.child("variables").toString(2)) }
                 }
-                3 -> ScriptPanel(vm)
+                3 -> key(vm.session) { VariableWorkbench(vm) }
+                4 -> ScriptPanel(vm)
             }
         } else Hint("打开一个会话，即可调试上下文和管理世界状态。")
         Section("酒馆扩展与迁移","导入后在存档设置里选择。快速回复和命令只在点击后执行，发送前可编辑。") {

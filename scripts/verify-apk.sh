@@ -24,9 +24,14 @@ for field in ("package: name='org.nativetavern.app'", "sdkVersion:'28'", f"versi
         raise SystemExit(f"Missing package attribute {field}")
 
 with zipfile.ZipFile(apk) as z:
-    for asset in ("card.json", "book.json", "preset.json", "persona.json", "helper.js"):
-        if not z.read("assets/" + asset):
-            raise SystemExit(f"Empty asset {asset}")
+    samples = ("card.json", "ec-card.json", "book.json", "preset.json", "persona.json",
+               "v2.json", "macro.json", "regex.json", "quick.json", "tide.js")
+    assets = [Path("samples") / name for name in samples] + [Path("android/app/src/main/assets/helper.js")]
+    for asset in assets:
+        data = z.read("assets/" + asset.name)
+        if not data or data != asset.read_bytes():
+            raise SystemExit(f"Empty or stale asset {asset}")
+    print(f"Verified {len(assets)} bundled assets")
     for abi, machine in (("arm64-v8a", 183), ("x86_64", 62), ("armeabi-v7a", 40)):
         prefix = f"lib/{abi}/"
         libraries = {name for name in z.namelist() if name.startswith(prefix) and name.endswith(".so")}

@@ -22,7 +22,8 @@ class PolicyTest {
         assertFalse(allowedCommand(obj("action" to "patch","save" to "other","patch" to JSONArray()),emptySet()))
         val view = obj("save" to obj("turns" to JSONArray().put(obj("hidden" to true))),
             "display" to JSONArray().put("secret"),"key" to "secret",
-            "world" to obj("facts" to obj("hidden" to "secret"),"variables" to obj("lamp" to 1)))
+            "panel_variables" to obj("lamp" to 1),
+            "world" to obj("facts" to obj("hidden" to "secret"),"variables" to obj("lamp" to 1,"secret" to true)))
         val panel = panelState(view)
         assertFalse(panel.toString().contains("secret"))
         assertEquals(1,panel.getJSONObject("variables").getInt("lamp"))

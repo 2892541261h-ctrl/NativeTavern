@@ -39,13 +39,26 @@
     function eventRemoveListener(name,fn) {
         if (handlers.has(name)) handlers.get(name).delete(fn);
     }
+    // Only emit changed leaves. Replacing an entire entity would discard
+    // fields that the host has omitted from this panel's view.
+    function changes(before, values, prefix, ops) {
+        const path = k => prefix + "/" + k.replace(/~/g,"~0").replace(/\//g,"~1");
+        const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
+        const map = v => v !== null && typeof v === "object" && !Array.isArray(v);
+        for (const k of Object.keys(before)) {
+            if (!own(values,k)) ops.push({op:"remove",path:path(k)});
+        }
+        for (const k of Object.keys(values)) {
+            const a = own(before,k) ? before[k] : undefined, b = values[k];
+            if (map(a) && map(b)) changes(a,b,path(k),ops);
+            else if (JSON.stringify(a) !== JSON.stringify(b)) ops.push({op:"add",path:path(k),value:b});
+        }
+    }
     function replaceVariables(values,options) {
         const before=getVariables(options);
         if (!values || typeof values !== "object" || Array.isArray(values)) throw new TypeError("需要变量对象");
-        const path = k=>"/"+k.replace(/~/g,"~0").replace(/\//g,"~1");
-        const ops=Object.keys(before).filter(k=>!Object.prototype.hasOwnProperty.call(values,k)).map(k=>({op:"remove",path:path(k)}));
-        for (const k of Object.keys(values)) if (JSON.stringify(values[k])!==JSON.stringify(before[k]))
-            ops.push({op:"add",path:path(k),value:values[k]});
+        const ops=[];
+        changes(before,values,"",ops);
         if (ops.length) updateVariable(ops);
     }
     function updateVariablesWith(fn,options) {
@@ -59,11 +72,8 @@
         send({action: "patch", patch});
     }
     function insertOrAssignVariables(values,options) {
-        getVariables(options);
-        const ops = Object.keys(values).map(key => ({
-            op: "add", path: "/" + key.replace(/~/g, "~0").replace(/\//g, "~1"), value: values[key]
-        }));
-        updateVariable(ops);
+        const before=getVariables(options);
+        replaceVariables({...before,...values},options);
     }
     const setInput = text => send({action: "draft", text: String(text)});
     function request(url) {

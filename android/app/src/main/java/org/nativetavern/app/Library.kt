@@ -130,6 +130,7 @@ internal fun Cards(vm: TavernModel) {
                         "data" to obj("name" to "新角色","personality" to "","description" to "",
                             "scenario" to "","first_mes" to "","tags" to JSONArray(),"alternate_greetings" to JSONArray())))
                 }) { Text("创建角色") }
+                Action("导入 EC 示例卡",!vm.busy) { vm.importEcSample() }
             }
         }
         items(cards,key = { it.str("id") }) { item ->
@@ -203,7 +204,6 @@ private fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {
 @Composable
 internal fun Settings(vm: TavernModel) {
     var connection by remember { mutableStateOf<JSONObject?>(null) }
-    var restore by remember { mutableStateOf(false) }
     val oldDb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
         if (it != null) vm.exportMigrationBackup(it)
     }
@@ -224,6 +224,18 @@ internal fun Settings(vm: TavernModel) {
             }
             Action("添加连接") { connection = JSONObject() }
         }
+        Section("语义记忆检索","默认关闭。启用后会把最近四条角色可见消息，以及首次索引或内容变化的角色可见记忆发送到所选 HTTPS 向量服务。幕后事实不会上传。服务不可用时仍使用本地全文检索。") {
+            Tools {
+                Text("启用语义检索")
+                Switch(settings.optBoolean("semantic_memory"),onCheckedChange = {
+                    val selected = settings.str("embedding")
+                    if (it && vm.entries("connection").none { connection -> connection.str("id") == selected }) {
+                        vm.notice = "请先选择有效的向量服务连接"
+                    } else update("semantic_memory",it)
+                })
+            }
+            LibraryPicker(vm,"connection","向量服务",settings.str("embedding")) { update("embedding",it) }
+        }
         Collection(vm,"persona","玩家人设",obj("name" to "旅行者","description" to ""))
         Section("外观") {
             val themes = listOf("跟随系统","浅色","深色")
@@ -241,8 +253,9 @@ internal fun Settings(vm: TavernModel) {
         Section("隐私与迁移","备份是明文 JSON，包含角色、对话、幕后信息和设置。请妥善保管。密钥和脚本授权不会导出。") {
             Tools {
                 Action("导出备份",!vm.busy) { write.launch("NativeTavern.json") }
-                Action("恢复备份",!vm.busy) { restore = true }
+                Action("恢复备份",!vm.busy) { read.launch(arrayOf("*/*")) }
             }
+            Hint("选择文件后先校验并预览，确认后才会替换本机数据。")
             if (remember(vm.library) { vm.migrationBackup() } != null) {
                 Hint("升级前的 SQLite 副本可供离线恢复。包含私人数据，不能通过 JSON 恢复入口打开。")
                 Action("导出升级前数据库",!vm.busy) { oldDb.launch("NativeTavern-before.sqlite") }
@@ -251,7 +264,26 @@ internal fun Settings(vm: TavernModel) {
         }
     }
     connection?.let { Connection(vm,it) { connection = null } }
-    if (restore) Confirm("替换本地数据","现有资料和存档将被替换，模型密钥将清除。请先导出备份。",{ restore = false }) {
-        read.launch(arrayOf("*/*"))
-    }
+}
+
+@Composable
+internal fun RestoreDialog(vm: TavernModel, summary: JSONObject) {
+    val saves = summary.getInt("saves")
+    AlertDialog(onDismissRequest = vm::cancelRestore, title = { Text("备份校验通过") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("备份内容",style = MaterialTheme.typography.titleSmall)
+                Text("${summary.getInt("library")} 项资料 · ${summary.getInt("originals")} 份原件")
+                Text("$saves 个存档 · ${summary.getInt("messages")} 条消息 · ${summary.getInt("events")} 个版本")
+                if (saves == 0) Text("这份备份不含存档。恢复后本机存档将全部清空。",color = MaterialTheme.colorScheme.error)
+                if (summary.optBoolean("legacy")) Hint("旧版备份没有变量日志，将从已保存的变量建立记录。")
+                HorizontalDivider()
+                Text("将替换本机 ${vm.library.rows("library").size} 项资料和 ${vm.library.rows("saves").size} 个存档，并清除模型密钥和脚本授权。恢复后需重新开启语义检索。")
+                Hint("只恢复可信来源的文件。需要保留当前数据时，请取消并先导出备份。")
+            }
+        },
+        confirmButton = {
+            Button(onClick = vm::acceptRestore,enabled = !vm.busy) { Text("确认替换") }
+        },
+        dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("取消") } })
 }

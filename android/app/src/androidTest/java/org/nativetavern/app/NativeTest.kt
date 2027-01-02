@@ -25,7 +25,7 @@ class NativeTest {
         }
         fun generate(mode: String, revision: Int): JSONObject {
             val request = obj("action" to mode,"id" to id,"revision" to revision,"text" to "钥匙")
-            return decode(core.generate(request.toString(),"",listener)) as JSONObject
+            return decode(core.generate(request.toString(),"","",listener)) as JSONObject
         }
         val sent = generate("send",1)
         assertEquals(2,sent.getInt("pending"))
