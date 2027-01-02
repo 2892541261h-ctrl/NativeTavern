@@ -28,7 +28,7 @@ class StoryTest {
     @Before fun installTestFixtures() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }
         ui.waitUntil(timeout) { !vm.busy }
-        val core = Tavern(ui.activity.getDatabasePath("tavern.db").path)
+        val core = Tavern(ui.activity.application.getDatabasePath("tavern.db").path)
         val blank = obj("format" to "NativeTavern/1","library" to JSONArray(),"saves" to JSONArray(),
             "events" to JSONObject(),"ec_log" to JSONObject())
         decode(core.call(obj("action" to "restore","backup" to blank).toString()))
@@ -134,9 +134,9 @@ class StoryTest {
         assertTrue(ui.activity.application is IsolatedApp)
         ui.waitUntil(timeout) { !vm.busy }
         assertTrue(vm.notice, vm.entries("card").isNotEmpty())
-        ui.onNodeWithText("角色卡").performClick()
-        ui.onNodeWithText("林潮").assertExists()
-        ui.onNodeWithText("新建存档").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNode(hasText("角色") and hasClickAction()).performClick()
+        ui.onNodeWithText("林潮").performClick()
+        ui.onNodeWithText("开启新故事").performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("确认").performClick()
         ui.waitUntil(timeout) { !vm.busy && vm.chat }
         ui.onNodeWithText("本地演示").assertIsDisplayed()

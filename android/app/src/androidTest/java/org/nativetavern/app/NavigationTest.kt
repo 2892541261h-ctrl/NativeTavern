@@ -8,6 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.native_tavern.Tavern
 
 @RunWith(AndroidJUnit4::class)
 class NavigationTest {
@@ -24,5 +28,37 @@ class NavigationTest {
         ui.onNode(hasText("设置") and hasClickAction()).assertIsSelected()
         ui.onNode(hasText("角色") and hasClickAction()).performClick()
         ui.onNode(hasText("角色") and hasClickAction()).assertIsSelected()
+    }
+
+    @Test fun storySearchOffersEveryHitAndRestoresQueryAfterReading() {
+        assertTrue(ui.activity.application is IsolatedApp)
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }
+        ui.waitUntil(20_000) { !vm.busy }
+        ui.runOnIdle { vm.put("card", obj("name" to "搜索角色", "first_mes" to "开场")) }
+        ui.waitUntil(20_000) { !vm.busy && vm.entries("card").any { it.title() == "搜索角色" } }
+        val card = vm.entries("card").first { it.title() == "搜索角色" }.str("id")
+        val lines = listOf(
+            obj("character_name" to "搜索角色"),
+            obj("is_user" to true, "mes" to "海棠 · 第一处"),
+            obj("is_user" to false, "mes" to "海棠 · 第二处"),
+            obj("is_user" to true, "mes" to "海棠 · 隐藏内容", "is_hidden" to true)
+        ).joinToString("\n")
+        val core = Tavern(ui.activity.application.getDatabasePath("tavern.db").path)
+        decode(core.call(obj("action" to "import", "kind" to "chat", "name" to "search.jsonl", "card" to card,
+            "bytes" to Base64.encodeToString(lines.toByteArray(), Base64.NO_WRAP)).toString()))
+        ui.runOnIdle { vm.put("persona", obj("name" to "搜索人设", "description" to "")) }
+        ui.waitUntil(20_000) { !vm.busy && vm.library.rows("saves").isNotEmpty() }
+        ui.onNode(hasText("故事") and hasClickAction()).performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("海棠")
+        ui.waitUntil(20_000) { ui.onAllNodesWithText("海棠 · 第一处").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("海棠 · 第一处").assertExists()
+        ui.onNodeWithText("海棠 · 隐藏内容").assertDoesNotExist()
+        ui.onNodeWithText("海棠 · 第二处").performScrollTo().performClick()
+        ui.waitUntil(20_000) { !vm.busy && vm.chat }
+        ui.onNodeWithText("海棠 · 第二处").assertIsDisplayed()
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.onNode(hasSetTextAction()).assertTextContains("海棠")
+        ui.activityRule.scenario.recreate()
+        ui.onNode(hasSetTextAction()).assertTextContains("海棠")
     }
 }

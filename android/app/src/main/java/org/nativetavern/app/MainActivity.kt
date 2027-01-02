@@ -95,7 +95,7 @@ private fun TavernApp(vm: TavernModel) {
                     if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     when (val route = navigation.route) {
                         AppRoute.Home -> {
-                            Column(Modifier.padding(start = 22.dp, end = 20.dp, top = 15.dp, bottom = 10.dp)) {
+                            if (navigation.area !in listOf(AppArea.Characters, AppArea.Stories)) Column(Modifier.padding(start = 22.dp, end = 20.dp, top = 15.dp, bottom = 10.dp)) {
                                 Text(navigation.area.label, style = MaterialTheme.typography.headlineMedium)
                                 Text(when (navigation.area) {
                                     AppArea.Characters -> "每个故事，都从一次相遇开始"
@@ -106,8 +106,8 @@ private fun TavernApp(vm: TavernModel) {
                                 }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                             }
                             when (navigation.area) {
-                                AppArea.Characters -> Cards(vm)
-                                AppArea.Stories -> Saves(vm)
+                                AppArea.Characters -> CharactersScreen(vm)
+                                AppArea.Stories -> StoriesScreen(vm)
                                 AppArea.Materials -> MaterialsHome(vm)
                                 AppArea.Extensions -> ExtensionsHome(vm)
                                 AppArea.Settings -> Settings(vm)
@@ -115,7 +115,7 @@ private fun TavernApp(vm: TavernModel) {
                         }
                         AppRoute.Conversation -> Conversation(vm)
                         AppRoute.Workbench -> Studio(vm)
-                        is AppRoute.Character -> Cards(vm)
+                        is AppRoute.Character -> CharacterScreen(vm, route.id)
                         is AppRoute.Document -> LibraryEditor(vm, route.kind, route.item) { navigation.back() }
                     }
                 }
@@ -143,48 +143,6 @@ private fun ExtensionsHome(vm: TavernModel) {
         Section("授权管理", "授权按故事和面板内容区分，应用会话结束后失效。") {
             Hint(if (vm.grants.isEmpty()) "当前没有已授权的脚本" else "当前有 ${vm.grants.size} 项授权")
             Action("撤销全部脚本权限", vm.grants.isNotEmpty()) { vm.grants = emptySet() }
-        }
-    }
-}
-
-@Composable
-private fun Saves(vm: TavernModel) {
-    var query by remember { mutableStateOf("") }
-    var favorites by remember { mutableStateOf(false) }
-    val results by produceState(JSONObject(),query,vm.library) {
-        value = JSONObject()
-        try { value = vm.search(query) }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { vm.notice = e.message ?: "搜索失败" }
-    }
-    val saves = vm.library.rows("saves").filter {
-        (!favorites || it.optBoolean("favorite")) && (it.str("name").contains(query,true) || results.has(it.str("id")))
-    }.sortedByDescending { it.optBoolean("favorite") }
-    LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Field("搜索存档和历史对话",query) { query = it }
-            Tools {
-                FilterChip(favorites,{ favorites = !favorites },label = { Text("仅收藏") })
-                Button(onClick = { vm.page = 0 }) { Text("新建存档") }
-            }
-        }
-        if (saves.isEmpty() && (query.isNotBlank() || favorites)) item {
-            Hint("没有符合条件的存档")
-        } else if (saves.isEmpty()) item {
-            Section("从一张角色卡开始","新安装不会导入示例角色或聊天记录。导入自己的角色卡，或先创建空白角色。") {
-                Button(onClick = { vm.page = 0 }) { Text("导入或创建角色") }
-            }
-        }
-        items(saves,key = { it.str("id") }) { save ->
-            Card(onClick = { vm.open(save.str("id"),results.child(save.str("id")).str("turn")) },modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text((if (save.optBoolean("favorite")) "★ " else "") + save.str("name"),
-                        style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
-                    Text(results.child(save.str("id")).str("snippet").ifBlank { save.str("last").ifBlank { "尚未开始" } },maxLines = 2)
-                    Hint(vm.entry(save.str("card")).title() + " · " + save.optInt("count") + " 条消息" +
-                        if (save.optBoolean("pending")) " · 待推演" else "")
-                }
-            }
         }
     }
 }

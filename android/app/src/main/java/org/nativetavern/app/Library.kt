@@ -121,54 +121,6 @@ internal fun ImportButton(vm: TavernModel, kind: String) {
     Action("导入",!vm.busy) { launcher.launch(arrayOf("*/*")) }
 }
 @Composable
-internal fun Cards(vm: TavernModel) {
-    var query by remember { mutableStateOf("") }
-    var edit by remember { mutableStateOf<JSONObject?>(null) }
-    var start by remember { mutableStateOf<JSONObject?>(null) }
-    val cards = vm.entries("card").filter {
-        (it.title() + it.child("body").data().str("tags")).contains(query,true)
-    }
-    LazyColumn(contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Field("按名称或标签筛选",query) { query = it }
-            Tools {
-                ImportButton(vm,"card")
-                Button(onClick = {
-                    edit = obj("body" to obj("spec" to "chara_card_v3","spec_version" to "3.0",
-                        "data" to obj("name" to "新角色","personality" to "","description" to "",
-                            "scenario" to "","first_mes" to "","tags" to JSONArray(),"alternate_greetings" to JSONArray())))
-                }) { Text("创建角色") }
-            }
-        }
-        items(cards,key = { it.str("id") }) { item ->
-            val data = item.child("body").data()
-            Section(item.title(),data.optJSONArray("tags")?.join(" · ").orEmpty()) {
-                val avatar = item.child("body").str("_avatar_png")
-                val bitmap = remember(avatar) {
-                    if (avatar.isBlank()) null else runCatching {
-                        val bytes = Base64.decode(avatar,Base64.DEFAULT)
-                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
-                        opts.inSampleSize = (maxOf(opts.outWidth,opts.outHeight)/320).coerceAtLeast(1)
-                        opts.inJustDecodeBounds = false
-                        BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)?.asImageBitmap()
-                    }.getOrNull()
-                }
-                if (bitmap != null) Image(bitmap,null,Modifier.size(96.dp))
-                Text(data.str("description"),maxLines = 4)
-                Hint(data.str("first_mes").take(120))
-                Tools {
-                    Button(onClick = { start = item }) { Text("新建存档") }
-                    Action("编辑") { edit = item }
-                    ExportControls(vm,item)
-                }
-            }
-        }
-    }
-    start?.let { Options(vm,it) { start = null } }
-    edit?.let { LibraryEditor(vm,"card",it) { edit = null } }
-}
-@Composable
 internal fun Collection(vm: TavernModel, kind: String, label: String, example: JSONObject) {
     var edit by remember { mutableStateOf<JSONObject?>(null) }
     Section(label) {

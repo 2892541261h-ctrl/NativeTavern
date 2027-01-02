@@ -81,6 +81,12 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         delay(150)
         return call(obj("action" to "search","text" to text)) as JSONObject
     }
+    suspend fun searchAll(text: String): JSONObject {
+        if (text.isBlank()) return JSONObject()
+        delay(150)
+        return call(obj("action" to "search_all", "text" to text)) as JSONObject
+    }
+    fun editDocument(kind: String, item: JSONObject) { navigation.push(AppRoute.Document(kind, item)) }
     private suspend fun refresh() { library = call(obj("action" to "list")) as JSONObject }
     private fun request(action: String) = obj("action" to action, "id" to save.str("id"),
         "revision" to save.optLong("revision"))

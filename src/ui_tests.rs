@@ -62,6 +62,19 @@ fn embedded_regex_defaults_only_for_new_saves() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn missing_character_stories_still_list_search_and_open() -> Result<()> {
+    let (app, save) = tests::fixture();
+    app.transaction(|c| {
+        c.execute("DELETE FROM library WHERE id=?", [&save.card])?;
+        assert!(arr(&db::list(c, false)?["saves"]).iter().any(|s| s["id"] == save.id));
+        let opened = dispatch(c, &json!({"action":"open","id":save.id}))?;
+        assert_eq!(opened["save"]["id"],save.id);
+        assert_eq!(arr(&opened["display"]).len(),save.turns.len());
+        Ok(())
+    })
+}
+
 fn png_with_card(card: &V) -> Result<Vec<u8>> {
     let mut result = b"\x89PNG\r\n\x1a\n".to_vec();
     for (kind, data) in [
