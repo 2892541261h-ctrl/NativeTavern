@@ -131,6 +131,8 @@ pub struct Save {
     pub initial: Delta,
     pub variables: V,
     pub managed: Vec<String>,
+    #[serde(default = "object", skip_serializing_if = "empty_config")]
+    pub compat: V,
 }
 #[derive(Clone, Serialize, Debug)]
 pub struct World {
@@ -200,6 +202,9 @@ pub fn extract_patch(text: &str) -> Result<(String, V)> {
     visible.push_str(rest);
     Ok((visible, if found { V::Array(patches) } else { V::Null }))
 }
+fn empty_config(v: &V) -> bool {
+    v.as_object().is_some_and(|o| o.is_empty())
+}
 impl Save {
     pub fn new(a: &V, data: &V) -> Result<Self> {
         let mut turns = vec![];
@@ -238,6 +243,11 @@ impl Save {
                 serde_json::from_value(ext["initial"].clone())?
             },
             variables: ext["variables"]
+                .as_object()
+                .cloned()
+                .map(V::Object)
+                .unwrap_or_else(object),
+            compat: a["compat"]
                 .as_object()
                 .cloned()
                 .map(V::Object)
@@ -332,6 +342,9 @@ impl Save {
         match action {
             "favorite" => self.favorite = !self.favorite,
             "configure" => {
+                if a["compat"].is_object() {
+                    self.compat = a["compat"].clone();
+                }
                 for (key, field) in [
                     ("name", &mut self.name),
                     ("persona", &mut self.persona),

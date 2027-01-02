@@ -3,15 +3,21 @@ use rusqlite::Connection;
 use serde_json::{json, Value as V};
 use state::*;
 use std::sync::{Arc, Mutex};
+mod compat;
 mod db;
+mod ec;
+mod exchange;
 mod import;
+mod js;
 mod lore;
+mod migrate;
 mod model;
 mod prompt;
 mod state;
 mod template;
 #[cfg(test)]
 mod tests;
+mod tokens;
 pub mod vector;
 uniffi::setup_scaffolding!();
 
@@ -87,7 +93,7 @@ impl Tavern {
         let simulation = mode == "simulate";
         let (mut save, preset, config, body, hits, slot) = self.transaction(|c| {
             let mut save = checked(c, a)?;
-            let preset = db::get(c, &save.preset, "preset")?;
+            let preset = compat::preset(c, &save)?;
             let mut config = connection(c, s(a, "connection"))?;
             if mode == "regenerate" && config["url"] == "mock" {
                 config["alternative"] = json!(true);
@@ -230,22 +236,43 @@ fn checked(c: &Connection, a: &V) -> Result<Save> {
 }
 fn view(c: &Connection, save: &Save) -> Result<V> {
     let w = save.world()?;
-    let preset = db::get(c, &save.preset, "preset")?;
+    let preset = compat::preset(c, save)?;
     let mut displays = vec![];
+    let mut display_error = String::new();
+    let mut depth = save.turns.iter().filter(|t| !t.hidden).count();
     for turn in &save.turns {
-        displays.push(template::transform(&preset, "display", &turn.spoken())?);
+        if !turn.hidden {
+            depth -= 1;
+        }
+        if !display_error.is_empty() || turn.hidden {
+            displays.push(turn.spoken());
+            continue;
+        }
+        displays.push(
+            js::apply(&preset, "display", &turn.role, depth, &turn.spoken()).unwrap_or_else(
+                |err| {
+                    display_error = format!("显示正则已暂停，保留消息正文。{err}");
+                    turn.spoken()
+                },
+            ),
+        );
     }
     let known: std::collections::BTreeMap<_, _> = w
         .facts
         .iter()
         .filter(|(_, (_, f))| f.visible("player"))
         .collect();
-    Ok(json!({"save":save,"pending":save.pending(),"world":w,"player":known,"display":displays}))
+    Ok(
+        json!({"save":save,"pending":save.pending(),"world":w,"player":known,"display":displays,"display_error":display_error}),
+    )
 }
 fn dispatch(c: &Connection, a: &V) -> Result<V> {
     let action = s(a, "action");
     match action {
         "list" => db::list(c, false),
+        "inspect" | "import" => exchange::receive(c, a),
+        "export" => exchange::export(c, a),
+        "components" => ec::components(c, &checked(c, a)?.id),
         "search" => db::search(c, s(a, "text")),
         "backup" => db::list(c, true),
         "restore" => db::restore(c, &a["backup"]),
@@ -258,11 +285,26 @@ fn dispatch(c: &Connection, a: &V) -> Result<V> {
             view(c, &save)
         }
         "open" => view(c, &db::load(c, &nonempty(a, "id")?)?),
+        "command" => {
+            let mut save = checked(c, a)?;
+            let command = js::apply(
+                &compat::preset(c, &save)?,
+                "command",
+                "command",
+                0,
+                &nonempty(a, "text")?,
+            )?;
+            let draft = compat::command(&mut save, &command)?;
+            db::persist(c, &mut save, "command")?;
+            let mut result = view(c, &save)?;
+            result["draft"] = json!(draft);
+            Ok(result)
+        }
         "history" => db::history(c, &nonempty(a, "id")?),
         "preview" => {
             let mut save = checked(c, a)?;
             if !s(a, "text").trim().is_empty() {
-                let preset = db::get(c, &save.preset, "preset")?;
+                let preset = compat::preset(c, &save)?;
                 save.turns.push(Turn::new(
                     "user",
                     template::transform(&preset, "input", s(a, "text"))?,

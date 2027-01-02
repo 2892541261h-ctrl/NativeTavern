@@ -34,7 +34,7 @@ internal fun ObjectEditor(
                     TextButton(onClick = { raw = true }) { Text("高级 JSON") }
                 }
                 HorizontalDivider()
-                CompositionLocalProvider(Validation provides { id,invalid ->
+                CompositionLocalProvider(LocalValidation provides { id,invalid ->
                     problems = if (invalid) problems + id else problems - id
                 }) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
@@ -65,7 +65,7 @@ internal fun ObjectEditor(
     }
 }
 
-private val Validation = staticCompositionLocalOf<(String,Boolean) -> Unit> { { _,_ -> } }
+private val LocalValidation = staticCompositionLocalOf<(String,Boolean) -> Unit> { { _,_ -> } }
 
 @Composable
 private fun TextValue(body: JSONObject, key: String, title: String) {
@@ -91,7 +91,7 @@ private fun NumberValue(
     body: JSONObject, key: String, title: String, default: Number, min: Double = 0.0, max: Double = 131072.0
 ) {
     var text by remember(body,key) { mutableStateOf(body.str(key).ifBlank { default.toString() }) }
-    val report = Validation.current
+    val report = LocalValidation.current
     val id = remember(body,key) { System.identityHashCode(body).toString()+"."+key }
     var invalid by remember(body,key) { mutableStateOf(false) }
     DisposableEffect(id) { onDispose { report(id,false) } }
@@ -196,6 +196,8 @@ private fun PresetFields(body: JSONObject) {
         NumberValue(body,"frequency_penalty","频率惩罚",0.0,-2.0,2.0)
         NumberValue(body,"presence_penalty","存在惩罚",0.0,-2.0,2.0)
         NumberValue(body,"max_tokens","回复上限",body.optInt("openai_max_tokens",1024),1.0,32768.0)
+        Choice(body,"tokenizer","计量方式",listOf("cl100k_base" to "cl100k_base","o200k_base" to "o200k_base","chars" to "字符估算"))
+        NumberValue(body,"recursion_limit","世界书递归上限",8,1.0,32.0)
         NumberValue(body,"budget","上下文总预算",body.optInt("openai_max_context",8192),256.0)
         NumberValue(body,"lore_budget","世界书预算",2048)
         NumberValue(body,"memory_budget","记忆预算",2048)
@@ -235,6 +237,13 @@ private fun BookFields(body: JSONObject) {
         Flag(row,"selective","需要副关键词")
         ListValue(row,if (row.has("keysecondary")) "keysecondary" else "secondary_keys","副关键词，逗号分隔")
         Flag(row,"use_regex","按正则表达式匹配")
+        NumberValue(row,"selectiveLogic","副关键词逻辑 · 0 任一 / 1 非全部 / 2 全不 / 3 全部",0,max = 3.0)
+        Flag(row,"matchWholeWords","完整单词")
+        Flag(row,"case_sensitive","区分大小写")
+        Flag(row,"excludeRecursion","不被递归激活")
+        Flag(row,"preventRecursion","不触发后续递归")
+        Flag(row,"delayUntilRecursion","仅递归时激活")
+        NumberValue(row,"position","插入点 · 0–1 角色前后 / 2–3 注释前后 / 4 深度 / 5–6 示例前后",0,max = 6.0)
         NumberValue(row,"priority","优先级",row.optInt("order",100))
         NumberValue(row,"depth","插入深度",0)
         NumberValue(row,"probability","命中概率（%）",100,max = 100.0)

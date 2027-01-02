@@ -1,24 +1,7 @@
+pub use crate::migrate::open;
 use crate::*;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeSet;
-pub fn open(path: &str) -> Result<Connection> {
-    let c = Connection::open(path)?;
-    c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    let migrations = [
-        include_str!("../migrations/001.sql"),
-        include_str!("../migrations/002.sql"),
-    ];
-    if version < 0 || version as usize > migrations.len() {
-        return Err("需要更新应用才能读取数据库".into());
-    }
-    let tx = c.unchecked_transaction()?;
-    for sql in migrations.iter().skip(version as usize) {
-        tx.execute_batch(sql)?
-    }
-    tx.commit()?;
-    Ok(c)
-}
 pub fn get(c: &Connection, id: &str, kind: &str) -> Result<V> {
     if id.is_empty() {
         return Ok(object());
@@ -54,7 +37,14 @@ pub fn put(c: &Connection, a: &V) -> Result<V> {
 }
 pub fn load(c: &Connection, id: &str) -> Result<Save> {
     let raw: String = c.query_row("SELECT body FROM saves WHERE id=?", [id], |r| r.get(0))?;
-    Ok(serde_json::from_str(&raw)?)
+    let mut save: Save = serde_json::from_str(&raw)?;
+    let turns = ec::turns(c, id)?;
+    if turns.len() != save.turns.len() {
+        return Err("消息数量不一致".into());
+    }
+    save.turns = turns;
+    save.validate()?;
+    Ok(save)
 }
 pub fn search_terms(text: &str) -> String {
     let mut tokens = BTreeSet::new();
@@ -127,6 +117,7 @@ pub fn search(c: &Connection, query: &str) -> Result<V> {
     Ok(matches)
 }
 fn index(c: &Connection, save: &Save) -> Result<()> {
+    ec::write(c, save)?;
     c.execute("DELETE FROM story_search WHERE save_id=?", [&save.id])?;
     let mut messages =
         c.prepare("INSERT INTO story_search(save_id,turn_id,content) VALUES(?,?,?)")?;
@@ -218,11 +209,16 @@ pub fn list(c: &Connection, backup: bool) -> Result<V> {
     let mut lib = vec![];
     let mut saves = vec![];
     let mut logs = object();
-    let mut st = c.prepare("SELECT id,kind,body FROM library ORDER BY rowid DESC")?;
+    let mut st = c.prepare("SELECT l.id,l.kind,l.body,o.format,o.report FROM library l LEFT JOIN originals o ON l.id=o.id ORDER BY l.rowid DESC")?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let body: V = serde_json::from_str(&r.get::<_, String>(2)?)?;
-        lib.push(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"body":body}));
+        let mut item = json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"body":body});
+        if let Some(format) = r.get::<_, Option<String>>(3)? {
+            item["format"] = json!(format);
+            item["report"] = serde_json::from_str(&r.get::<_, String>(4)?)?;
+        }
+        lib.push(item);
     }
     let mut st = c.prepare("SELECT body FROM saves ORDER BY updated DESC,rowid DESC")?;
     let mut rows = st.query([])?;
@@ -253,7 +249,11 @@ pub fn list(c: &Connection, backup: bool) -> Result<V> {
             );
         }
     }
-    Ok(json!({"format":"NativeTavern/1","library":lib,"saves":saves,"events":logs}))
+    let mut result = json!({"format":"NativeTavern/1","library":lib,"saves":saves,"events":logs});
+    if backup {
+        result["originals"] = exchange::archive(c)?;
+    }
+    Ok(result)
 }
 pub fn restore(c: &Connection, b: &V) -> Result<V> {
     if !b["events"].is_object()
@@ -271,6 +271,7 @@ pub fn restore(c: &Connection, b: &V) -> Result<V> {
             return Err("资料编号冲突".into());
         }
     }
+    exchange::restore(c, b)?;
     for item in arr(&b["saves"]).iter().rev() {
         let save: Save = serde_json::from_value(item.clone())?;
         if get(c, &save.card, "card")? == object() {

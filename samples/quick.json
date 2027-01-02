@@ -1,0 +1,8 @@
+{
+  "name": "雾港 · 手动快捷栏",
+  "version": 2,
+  "qrList": [
+    {"id": 1, "label": "问路", "message": "灯塔怎么走？"},
+    {"id": 2, "label": "记下潮位", "message": "/setvar key=tide 3 | /input 现在的潮位是 {{pipe}}。"}
+  ]
+}

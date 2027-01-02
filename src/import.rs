@@ -2,7 +2,7 @@ use crate::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::io::Read;
 
-fn png_card(input: &str) -> Result<V> {
+pub fn png_card(input: &str) -> Result<V> {
     let bytes = STANDARD.decode(input)?;
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("无效 PNG".into());
@@ -104,13 +104,23 @@ pub fn parse(a: &V) -> Result<(V, V)> {
                 check_book(&d["character_book"])?
             }
         }
+        "regex" => {
+            for r in body["items"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(std::slice::from_ref(&body))
+            {
+                js::validate(r)?;
+            }
+        }
+        "quick" | "macro" | "script" | "chat" => {}
         "book" => check_book(&body)?,
         "persona" => {
             nonempty(&body, "name")?;
         }
         "preset" => {
             for rule in arr(&body["regex"]) {
-                regex::Regex::new(&nonempty(rule, "find")?)?;
+                js::validate(rule)?;
             }
             if body["prompts"].is_array() {
                 warnings.push("已读取常用聊天补全提示词，专用插件标记可能需要手动调整")

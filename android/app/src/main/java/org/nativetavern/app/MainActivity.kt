@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,8 +24,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 
@@ -53,8 +58,19 @@ private fun TavernApp(vm: TavernModel) {
             background = Color(0xFFFAF9F4), surface = Color(0xFFFAF9F4))
     }
     MaterialTheme(colorScheme = scheme) {
+        vm.inspection?.let { info ->
+            AlertDialog(onDismissRequest = { vm.cancelImport() },title = { Text("导入兼容性报告") },text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(info.str("name")+" · "+info.str("format").uppercase())
+                    val notes = info.getJSONArray("report")
+                    repeat(notes.length()) { Text("• "+notes.optString(it)) }
+                    Hint("静态检查不能验证所有插件。原文件随备份保留，脚本不会自动运行。")
+                }
+            },confirmButton = { Button(onClick = { vm.acceptImport() },enabled = !vm.busy) { Text("确认导入") } },
+                dismissButton = { TextButton(onClick = { vm.cancelImport() }) { Text("取消") } })
+        }
         val labels = listOf(R.string.chats,R.string.cards,R.string.studio,R.string.settings)
-        val icons = listOf(Icons.Outlined.Forum,Icons.Outlined.Badge,Icons.Outlined.Tune,Icons.Outlined.Settings)
+        val icons = listOf(ImageVector.vectorResource(R.drawable.ic_forum),ImageVector.vectorResource(R.drawable.ic_badge),ImageVector.vectorResource(R.drawable.ic_tune),Icons.Outlined.Settings)
         val snack = remember { SnackbarHostState() }
         LaunchedEffect(vm.notice) {
             val msg = vm.notice
@@ -178,6 +194,7 @@ private fun Saves(vm: TavernModel) {
 @Composable
 private fun Conversation(vm: TavernModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val save = vm.save
     val turns = remember(save) { save.rows("turns") }
@@ -228,17 +245,17 @@ private fun Conversation(vm: TavernModel) {
     }) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.chat = false }) { Icon(Icons.Outlined.ArrowBack,stringResource(R.string.back)) }
+                IconButton(onClick = { vm.chat = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.back)) }
                 Column(Modifier.weight(1f)) {
                     Text(save.str("name"),maxLines = 1,fontWeight = FontWeight.Bold)
                     Hint(vm.phase.ifBlank { vm.entry(vm.settings.str("chat")).title().ifBlank { "本地演示" } })
                 }
                 IconButton(onClick = { vm.change("favorite") }) {
-                    Icon(if (save.optBoolean("favorite")) Icons.Outlined.Star else Icons.Outlined.StarBorder,"收藏")
+                    Icon(if (save.optBoolean("favorite")) Icons.Outlined.Star else ImageVector.vectorResource(R.drawable.ic_star_border),"收藏")
                 }
                 IconButton(onClick = { search = !search; if (!search) { query = ""; starred = false } }) { Icon(Icons.Outlined.Search,"搜索") }
-                IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Map,stringResource(R.string.world)) }
-                IconButton(onClick = { vm.chat = false; vm.page = 2 }) { Icon(Icons.Outlined.Tune,"工作台") }
+                IconButton(onClick = { focusManager.clearFocus(); scope.launch { drawer.open() } }) { Icon(ImageVector.vectorResource(R.drawable.ic_map),stringResource(R.string.world)) }
+                IconButton(onClick = { vm.chat = false; vm.page = 2 }) { Icon(ImageVector.vectorResource(R.drawable.ic_tune),"工作台") }
             }
             if (search) {
                 Field("搜索全部对话",query) { query = it }
@@ -274,8 +291,13 @@ private fun Conversation(vm: TavernModel) {
                                 else MaterialTheme.colorScheme.surfaceContainerHigh) {
                             val label = if (t.optBoolean("hidden") && !expanded) "已隐藏 · 点击查看"
                                 else vm.session.getJSONArray("display").getString(index)
+                            val html = if (user || expanded || t.optBoolean("hidden")) "" else messageHtml(label)
                             val size = vm.settings.optInt("font",16)
-                            Text(label,Modifier.padding(14.dp),fontSize = size.sp,lineHeight = (size+9).sp)
+                            Text(if (html.isBlank()) label else messagePreview(label),Modifier.padding(14.dp),fontSize = size.sp,lineHeight = (size+9).sp)
+                        }
+                        if (!user && !t.optBoolean("hidden")) {
+                            val html = messageHtml(vm.session.getJSONArray("display").getString(index))
+                            if (html.isNotBlank()) InlinePanel(vm,html,id)
                         }
                         if (options.length() > 1) Tools {
                             val n = t.getInt("selected")
@@ -311,7 +333,9 @@ private fun Conversation(vm: TavernModel) {
                     Action("续写") { vm.send("continue") }
                 }
                 if (vm.phase.isNotBlank()) Action(stringResource(R.string.stop)) { vm.stop() }
-                if (vm.card.child("extensions").child("native_tavern").str("html").isNotBlank()) {
+                if (vm.draft.startsWith("/")) Action("执行命令",!vm.busy) { vm.command(vm.draft) }
+                QuickButtons(vm)
+                if (panelHtml(vm).isNotBlank()) {
                     Action(if (panel) "收起面板" else "互动面板") { panel = !panel }
                 }
             }
@@ -323,8 +347,8 @@ private fun Conversation(vm: TavernModel) {
             Row(Modifier.padding(8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(vm.draft,{ vm.draft = it },Modifier.weight(1f),maxLines = 5,
                     placeholder = { Text("说点什么…") },shape = RoundedCornerShape(24.dp))
-                FilledIconButton(onClick = { vm.send() },enabled = vm.draft.isNotBlank() && (!vm.busy || vm.phase == "推演中")) {
-                    Icon(Icons.Outlined.Send,stringResource(R.string.send))
+                FilledIconButton(onClick = { focusManager.clearFocus(); vm.send() },enabled = vm.draft.isNotBlank() && (!vm.busy || vm.phase == "推演中")) {
+                    Icon(Icons.AutoMirrored.Outlined.Send,stringResource(R.string.send))
                 }
             }
         }

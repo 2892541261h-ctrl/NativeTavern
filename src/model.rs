@@ -81,7 +81,7 @@ async fn mock(
 pub async fn complete(
     config: &V,
     secret: &str,
-    mut body: V,
+    body: V,
     simulation: bool,
     emit: &dyn Fn(&str),
 ) -> Result<String> {
@@ -92,6 +92,24 @@ pub async fn complete(
     if url.is_empty() {
         return Err("请选择模型连接".into());
     }
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(180))
+        .connect_timeout(Duration::from_secs(20))
+        .build()?;
+    post(&client, config, secret, body, simulation, emit).await
+}
+
+async fn post(
+    client: &reqwest::Client,
+    config: &V,
+    secret: &str,
+    mut body: V,
+    simulation: bool,
+    emit: &dyn Fn(&str),
+) -> Result<String> {
+    let url = s(config, "url");
     let base = url.trim_end_matches('/');
     let endpoint = if base.ends_with("/chat/completions") {
         base.to_owned()
@@ -99,12 +117,6 @@ pub async fn complete(
         format!("{base}/chat/completions")
     };
     body["model"] = json!(nonempty(config, "model")?);
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(180))
-        .connect_timeout(Duration::from_secs(20))
-        .build()?;
     let mut request = client.post(endpoint).json(&body);
     if !secret.is_empty() {
         request = request.bearer_auth(secret)
@@ -174,4 +186,90 @@ fn split_utf8_and_multiple_frames() {
     }
     assert!(stream.done);
     assert_eq!(stream.text, "钥匙")
+}
+
+#[cfg(test)]
+mod transport {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    // This server listens only on loopback. The production client always requires HTTPS.
+    async fn exchange(
+        model: &'static str,
+        simulation: bool,
+        response: &'static str,
+    ) -> Result<String> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let mock = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut headers).unwrap() > 0);
+            }
+            let headers = headers.to_ascii_lowercase();
+            assert!(headers.starts_with("post /v1/chat/completions http/1.1"));
+            assert!(headers.contains("authorization: bearer test-only"));
+            let n = headers
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: "))
+                .unwrap();
+            let mut body = vec![0; n.parse().unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            let actual: V = serde_json::from_slice(&body).unwrap();
+            assert_eq!(actual["model"], model);
+            assert_eq!(actual["stream"], !simulation);
+            assert!(!actual.to_string().contains("test-only"));
+            let kind = if simulation {
+                "application/json"
+            } else {
+                "text/event-stream"
+            };
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nConnection: close\r\n\r\n{response}"
+            )
+            .unwrap();
+        });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()?;
+        let suffix = if simulation { "/chat/completions" } else { "/" };
+        let config = json!({"model":model,"url":format!("http://{addr}/v1{suffix}")});
+        let result = post(
+            &client,
+            &config,
+            "test-only",
+            json!({"stream":!simulation}),
+            simulation,
+            &|_| {},
+        )
+        .await;
+        mock.join().unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn different_models_and_interrupted_stream() -> Result<()> {
+        let sse =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"雾港\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n";
+        assert_eq!(exchange("story", false, sse).await?, "雾港");
+        let raw = r#"{"choices":[{"message":{"content":"{\"facts\":{},\"memories\":[]}"}}]}"#;
+        let delta: Delta = serde_json::from_str(&exchange("simulation", true, raw).await?)?;
+        delta.validate(&[])?;
+        assert!(exchange(
+            "interrupted",
+            false,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
+        )
+        .await
+        .is_err());
+        Ok(())
+    }
 }

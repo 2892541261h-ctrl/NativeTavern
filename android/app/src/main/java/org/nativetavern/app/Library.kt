@@ -72,6 +72,7 @@ internal fun Options(vm: TavernModel, card: JSONObject?, dismiss: () -> Unit) {
     var persona by remember { mutableStateOf(initial.str("persona")) }
     var preset by remember { mutableStateOf(initial.str("preset")) }
     var book by remember { mutableStateOf(initial.str("book")) }
+    var compat by remember { mutableStateOf(initial.child("compat").cloneJson()) }
     var greeting by remember { mutableStateOf("0") }
     AlertDialog(onDismissRequest = dismiss,title = { Text(if (card == null) "存档设置" else "开启新故事") },text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -79,6 +80,14 @@ internal fun Options(vm: TavernModel, card: JSONObject?, dismiss: () -> Unit) {
             LibraryPicker(vm,"persona","人设",persona) { persona = it }
             LibraryPicker(vm,"preset","预设",preset) { preset = it }
             LibraryPicker(vm,"book","附加世界书",book) { book = it }
+            Text("扩展 · 仅在此存档启用")
+            for ((key,label) in listOf("regex" to "独立正则","macro" to "宏","quick" to "快速回复","script" to "前端脚本")) {
+                LibraryPicker(vm,key,label,compat.str(key)) { compat = compat.cloneJson().put(key,it) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("启用角色卡内嵌正则",Modifier.weight(1f))
+                Switch(compat.optBoolean("embedded"), { compat = compat.cloneJson().put("embedded",it) })
+            }
             if (card != null) {
                 val data = card.child("body").data()
                 val other = data.optJSONArray("alternate_greetings") ?: JSONArray()
@@ -89,7 +98,7 @@ internal fun Options(vm: TavernModel, card: JSONObject?, dismiss: () -> Unit) {
         }
     },confirmButton = {
         Button(enabled = name.isNotBlank(),onClick = {
-            val args = obj("name" to name,"persona" to persona,"preset" to preset,"book" to book)
+            val args = obj("name" to name,"persona" to persona,"preset" to preset,"book" to book,"compat" to compat)
             if (card != null) vm.create(args.put("card",card.str("id")).put("greeting",greeting.toInt()))
             else vm.change("configure",args)
             dismiss()
@@ -143,6 +152,7 @@ internal fun Cards(vm: TavernModel) {
                 Tools {
                     Button(onClick = { start = item }) { Text("新建存档") }
                     Action("编辑") { edit = item }
+                    ExportControls(vm,item)
                 }
             }
         }
@@ -159,7 +169,10 @@ internal fun Collection(vm: TavernModel, kind: String, label: String, example: J
             Action("新建") { edit = obj("body" to example) }
         }
         vm.entries(kind).forEach { item ->
-            TextButton(onClick = { edit = item }) { Text(item.title() + " · 编辑") }
+            Tools {
+                TextButton(onClick = { edit = item }) { Text(item.title() + " · 编辑") }
+                ExportControls(vm,item)
+            }
         }
     }
     edit?.let { LibraryEditor(vm,kind,it) { edit = null } }
@@ -191,6 +204,9 @@ private fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {
 internal fun Settings(vm: TavernModel) {
     var connection by remember { mutableStateOf<JSONObject?>(null) }
     var restore by remember { mutableStateOf(false) }
+    val oldDb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        if (it != null) vm.exportMigrationBackup(it)
+    }
     val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         if (it != null) vm.export(it)
     }
@@ -226,6 +242,10 @@ internal fun Settings(vm: TavernModel) {
             Tools {
                 Action("导出备份",!vm.busy) { write.launch("NativeTavern.json") }
                 Action("恢复备份",!vm.busy) { restore = true }
+            }
+            if (remember(vm.library) { vm.migrationBackup() } != null) {
+                Hint("升级前的 SQLite 副本可供离线恢复。包含私人数据，不能通过 JSON 恢复入口打开。")
+                Action("导出升级前数据库",!vm.busy) { oldDb.launch("NativeTavern-before.sqlite") }
             }
             Action("撤销全部脚本权限") { vm.grants = emptySet() }
         }
