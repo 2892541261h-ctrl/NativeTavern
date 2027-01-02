@@ -32,7 +32,7 @@ internal fun Studio(vm: TavernModel) {
         if (save.has("id")) {
             Section(save.str("name"),"当前存档 · 版本 " + save.optLong("revision")) {
                 Tools {
-                    Button(onClick = { vm.chat = true; vm.page = 0 }) { Text("回到聊天") }
+                    Button(onClick = { vm.navigation.back() }) { Text("回到聊天") }
                     Action("存档设置") { options = true }
                     Action("历史版本") { vm.revisions { history = it } }
                 }

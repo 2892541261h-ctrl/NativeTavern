@@ -18,10 +18,12 @@ from pathlib import Path
 apk, aapt = sys.argv[1:]
 version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
 info = subprocess.check_output([aapt, "dump", "badging", apk], text=True)
-for field in ("package: name='org.nativetavern.app'", "sdkVersion:'28'", f"versionName='{version}'",
+for field in ("package: name='org.nativetavern.app.debug'", "sdkVersion:'28'", f"versionName='{version}-debug'",
               "launchable-activity: name='org.nativetavern.app.MainActivity'"):
     if field not in info:
         raise SystemExit(f"Missing package attribute {field}")
+if "application-debuggable" not in info:
+    raise SystemExit("Expected an isolated debuggable application")
 
 with zipfile.ZipFile(apk) as z:
     names = z.namelist()

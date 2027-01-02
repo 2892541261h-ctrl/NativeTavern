@@ -55,8 +55,16 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     private var pendingRestore by mutableStateOf<PendingRestore?>(null)
     val restoreSummary get() = pendingRestore?.summary
     var notice by mutableStateOf("")
-    var page by mutableIntStateOf(0)
-    var chat by mutableStateOf(false)
+    val navigation = TavernNavigation()
+    var page: Int
+        get() = navigation.area.ordinal
+        set(value) { navigation.showArea(AppArea.entries.getOrElse(value) { AppArea.Characters }) }
+    var chat: Boolean
+        get() = navigation.route == AppRoute.Conversation
+        set(value) {
+            if (value) navigation.push(AppRoute.Conversation)
+            else if (chat) navigation.back()
+        }
     var focusTurn by mutableStateOf("")
     var debug by mutableStateOf("")
     var skipRequested by mutableStateOf(false)
@@ -114,11 +122,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     fun open(id: String, focus: String = "") = task {
         activate(call(obj("action" to "open","id" to id)) as JSONObject)
         focusTurn = focus
-        chat = true; page = 0
+        navigation.push(AppRoute.Conversation)
     }
     fun create(options: JSONObject) = task {
         activate(call(options.put("action","create")) as JSONObject)
-        refresh(); chat = true; page = 0
+        refresh(); navigation.push(AppRoute.Conversation)
     }
     fun change(action: String, extra: JSONObject = JSONObject()) = task {
         val req = request(action)
@@ -243,7 +251,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         library = call(obj("action" to "restore","backup" to checked.json)) as JSONObject
         grants = emptySet()
         queued = ""; draft = ""; focusTurn = ""
-        activate(JSONObject()); chat = false; page = 0
+        activate(JSONObject()); navigation.reset()
         withContext(Dispatchers.IO) { vault.clear() }
         notice = "已恢复，请重新填写密钥"
     }
@@ -263,7 +271,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         refresh()
         if (result.has("session")) {
             activate(call(obj("action" to "open","id" to result.str("session"))) as JSONObject)
-            chat = true; page = 0
+            navigation.push(AppRoute.Conversation)
         }
         notice = "已导入并保存原件"
     }

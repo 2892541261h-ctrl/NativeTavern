@@ -19,6 +19,13 @@ android {
         testInstrumentationRunner = "org.nativetavern.app.IsolatedRunner"
         ndk { abiFilters += listOf("arm64-v8a","x86_64","armeabi-v7a") }
     }
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            resValue("string", "app_name", "NativeTavern 调试")
+        }
+    }
     buildFeatures { compose = true }
     sourceSets["androidTest"].assets.srcDir(rootProject.file("samples"))
     compileOptions {

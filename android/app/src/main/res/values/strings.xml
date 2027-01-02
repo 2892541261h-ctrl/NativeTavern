@@ -1,7 +1,9 @@
 <resources>
     <string name="app_name">NativeTavern</string>
-    <string name="chats">会话</string>
-    <string name="cards">角色卡</string>
+    <string name="chats">故事</string>
+    <string name="cards">角色</string>
+    <string name="materials">资料</string>
+    <string name="extensions">扩展</string>
     <string name="studio">工作台</string>
     <string name="settings">设置</string>
     <string name="back">返回</string>

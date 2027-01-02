@@ -42,68 +42,81 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun TavernApp(vm: TavernModel) {
-    val dark = when(vm.settings.str("theme")) {
-        "深色" -> true
-        "浅色" -> false
-        else -> isSystemInDarkTheme()
-    }
-    val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && vm.settings.optBoolean("dynamic",true) ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = Color(0xFF93D4C3), secondary = Color(0xFFEBC589),
-            surface = Color(0xFF141D1B), background = Color(0xFF101816))
-        else -> lightColorScheme(primary = Color(0xFF166357), secondary = Color(0xFF825524),
-            primaryContainer = Color(0xFFCBEFE1), secondaryContainer = Color(0xFFFFE7C1),
-            background = Color(0xFFFAF9F4), surface = Color(0xFFFAF9F4))
-    }
-    MaterialTheme(colorScheme = scheme) {
-        vm.restoreSummary?.let { RestoreDialog(vm,it) }
-        vm.inspection?.let { info ->
-            AlertDialog(onDismissRequest = { vm.cancelImport() },title = { Text("导入兼容性报告") },text = {
-                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(info.str("name")+" · "+info.str("format").uppercase())
-                    val notes = info.getJSONArray("report")
-                    repeat(notes.length()) { Text("• "+notes.optString(it)) }
-                    Hint("静态检查不能验证所有插件。原文件随备份保留，脚本不会自动运行。")
-                }
-            },confirmButton = { Button(onClick = { vm.acceptImport() },enabled = !vm.busy) { Text("确认导入") } },
-                dismissButton = { TextButton(onClick = { vm.cancelImport() }) { Text("取消") } })
-        }
-        val labels = listOf(R.string.chats,R.string.cards,R.string.studio,R.string.settings)
-        val icons = listOf(ImageVector.vectorResource(R.drawable.ic_forum),ImageVector.vectorResource(R.drawable.ic_badge),ImageVector.vectorResource(R.drawable.ic_tune),Icons.Outlined.Settings)
+    NativeTavernTheme(vm.settings) {
+        val navigation = vm.navigation
+        val scheme = MaterialTheme.colorScheme
+        val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
         val snack = remember { SnackbarHostState() }
         LaunchedEffect(vm.notice) {
-            val msg = vm.notice
-            if (msg.isNotBlank()) { snack.showSnackbar(msg); if (vm.notice == msg) vm.notice = "" }
+            val message = vm.notice
+            if (message.isNotBlank()) {
+                snack.showSnackbar(message)
+                if (vm.notice == message) vm.notice = ""
+            }
         }
-        BackHandler(enabled = vm.chat || vm.page != 0) {
-            if (vm.page == 2 && vm.save.has("id")) vm.chat = true else vm.chat = false
-            vm.page = 0
+        vm.restoreSummary?.let { RestoreDialog(vm, it) }
+        vm.inspection?.let { info ->
+            AlertDialog(onDismissRequest = vm::cancelImport, title = { Text("导入兼容性报告") }, text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(info.str("name"), style = MaterialTheme.typography.titleMedium)
+                    Hint(info.str("format").uppercase())
+                    val notes = info.getJSONArray("report")
+                    repeat(notes.length()) { Text(notes.optString(it), style = MaterialTheme.typography.bodyMedium) }
+                    Hint("请核对识别结果。脚本运行需要另行授权，原文件随资料保留。")
+                }
+            }, confirmButton = { Button(onClick = vm::acceptImport, enabled = !vm.busy) { Text("确认导入") } },
+                dismissButton = { TextButton(onClick = vm::cancelImport) { Text("取消") } })
         }
-        Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
-            if (!vm.chat) NavigationBar {
-                labels.forEachIndexed { index, label ->
-                    NavigationBarItem(selected = vm.page == index, onClick = { vm.page = index },
-                        icon = { Icon(icons[index],null) }, label = { Text(stringResource(label)) })
+        BackHandler(enabled = navigation.canGoBack) { navigation.back() }
+        Scaffold(containerColor = scheme.background, snackbarHost = { SnackbarHost(snack) }, bottomBar = {
+            if (!wide && navigation.route == AppRoute.Home) {
+                NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
+                    AppArea.entries.forEach { area ->
+                        NavigationBarItem(selected = navigation.area == area,
+                            onClick = { navigation.showArea(area) },
+                            icon = { Icon(ImageVector.vectorResource(area.icon), null, Modifier.size(22.dp)) },
+                            label = { Text(area.label, style = MaterialTheme.typography.labelMedium) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = scheme.primaryContainer))
+                    }
                 }
             }
         }) { padding ->
-            Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (!vm.chat && vm.phase.isNotBlank())
-                    Text(vm.phase,Modifier.padding(horizontal = 16.dp, vertical = 4.dp),style = MaterialTheme.typography.bodySmall)
-                if (vm.chat) Conversation(vm) else {
-                    Row(Modifier.padding(horizontal = 20.dp,vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(labels[vm.page]),style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,modifier = Modifier.weight(1f))
-                        Text("NativeTavern",style = MaterialTheme.typography.labelLarge,color = scheme.primary)
+            Row(Modifier.padding(padding).fillMaxSize().imePadding()) {
+                if (wide) NavigationRail(containerColor = scheme.surface) {
+                    Spacer(Modifier.height(18.dp))
+                    AppArea.entries.forEach { area ->
+                        NavigationRailItem(selected = navigation.area == area,
+                            onClick = { navigation.showArea(area) },
+                            icon = { Icon(ImageVector.vectorResource(area.icon), null) },
+                            label = { Text(area.label) })
                     }
-                    when (vm.page) {
-                        0 -> Saves(vm)
-                        1 -> Cards(vm)
-                        2 -> Studio(vm)
-                        else -> Settings(vm)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    when (val route = navigation.route) {
+                        AppRoute.Home -> {
+                            Column(Modifier.padding(start = 22.dp, end = 20.dp, top = 15.dp, bottom = 10.dp)) {
+                                Text(navigation.area.label, style = MaterialTheme.typography.headlineMedium)
+                                Text(when (navigation.area) {
+                                    AppArea.Characters -> "每个故事，都从一次相遇开始"
+                                    AppArea.Stories -> "那些还在继续的片刻"
+                                    AppArea.Materials -> "故事会用到的底稿"
+                                    AppArea.Extensions -> "脚本与快捷回复，各有所属"
+                                    AppArea.Settings -> "让使用习惯，留在手边"
+                                }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                            }
+                            when (navigation.area) {
+                                AppArea.Characters -> Cards(vm)
+                                AppArea.Stories -> Saves(vm)
+                                AppArea.Materials -> MaterialsHome(vm)
+                                AppArea.Extensions -> ExtensionsHome(vm)
+                                AppArea.Settings -> Settings(vm)
+                            }
+                        }
+                        AppRoute.Conversation -> Conversation(vm)
+                        AppRoute.Workbench -> Studio(vm)
+                        is AppRoute.Character -> Cards(vm)
+                        is AppRoute.Document -> LibraryEditor(vm, route.kind, route.item) { navigation.back() }
                     }
                 }
             }
@@ -112,44 +125,26 @@ private fun TavernApp(vm: TavernModel) {
 }
 
 @Composable
-internal fun Section(title: String, detail: String = "", content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(),shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
-            if (detail.isNotBlank()) Hint(detail)
-            content()
-        }
+private fun MaterialsHome(vm: TavernModel) {
+    Page {
+        Collection(vm, "persona", "玩家人设", obj("name" to "新人设", "description" to ""))
+        Collection(vm, "book", "世界书", obj("name" to "新世界书", "entries" to JSONArray()))
+        Collection(vm, "preset", "提示词预设", obj("name" to "新预设", "prompts" to JSONArray()))
+        Collection(vm, "regex", "独立正则", obj("name" to "新正则", "findRegex" to "", "replaceString" to ""))
     }
 }
 
 @Composable
-internal fun Hint(text: String) {
-    Text(text,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-@Composable
-internal fun Tools(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically,content = content)
-}
-@Composable
-internal fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick,enabled = enabled) { Text(label) }
-}
-@Composable
-internal fun Page(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),content = content)
-}
-@Composable
-internal fun Field(label: String, value: String, change: (String) -> Unit) {
-    OutlinedTextField(value,change,Modifier.fillMaxWidth(),label = { Text(label) },maxLines = 8)
-}
-@Composable
-internal fun Confirm(title: String, text: String, dismiss: () -> Unit, accept: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss,title = { Text(title) },text = { Text(text) },
-        confirmButton = { Button(onClick = { dismiss(); accept() }) { Text("确认") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
+private fun ExtensionsHome(vm: TavernModel) {
+    Page {
+        Collection(vm, "script", "助手脚本", obj("name" to "新脚本", "content" to ""))
+        Collection(vm, "quick", "快捷回复", obj("name" to "快捷回复", "qrList" to JSONArray()))
+        Collection(vm, "macro", "自定义宏", obj("name" to "新宏", "macros" to JSONObject()))
+        Section("授权管理", "授权按故事和面板内容区分，应用会话结束后失效。") {
+            Hint(if (vm.grants.isEmpty()) "当前没有已授权的脚本" else "当前有 ${vm.grants.size} 项授权")
+            Action("撤销全部脚本权限", vm.grants.isNotEmpty()) { vm.grants = emptySet() }
+        }
+    }
 }
 
 @Composable
@@ -170,14 +165,14 @@ private fun Saves(vm: TavernModel) {
             Field("搜索存档和历史对话",query) { query = it }
             Tools {
                 FilterChip(favorites,{ favorites = !favorites },label = { Text("仅收藏") })
-                Button(onClick = { vm.page = 1 }) { Text("新建存档") }
+                Button(onClick = { vm.page = 0 }) { Text("新建存档") }
             }
         }
         if (saves.isEmpty() && (query.isNotBlank() || favorites)) item {
             Hint("没有符合条件的存档")
         } else if (saves.isEmpty()) item {
             Section("从一张角色卡开始","新安装不会导入示例角色或聊天记录。导入自己的角色卡，或先创建空白角色。") {
-                Button(onClick = { vm.page = 1 }) { Text("导入或创建角色") }
+                Button(onClick = { vm.page = 0 }) { Text("导入或创建角色") }
             }
         }
         items(saves,key = { it.str("id") }) { save ->
@@ -259,7 +254,7 @@ private fun Conversation(vm: TavernModel) {
                 }
                 IconButton(onClick = { search = !search; if (!search) { query = ""; starred = false } }) { Icon(Icons.Outlined.Search,"搜索") }
                 IconButton(onClick = { focusManager.clearFocus(); scope.launch { drawer.open() } }) { Icon(ImageVector.vectorResource(R.drawable.ic_map),stringResource(R.string.world)) }
-                IconButton(onClick = { vm.chat = false; vm.page = 2 }) { Icon(ImageVector.vectorResource(R.drawable.ic_tune),"工作台") }
+                IconButton(onClick = { vm.navigation.push(AppRoute.Workbench) }) { Icon(ImageVector.vectorResource(R.drawable.ic_tune),"工作台") }
             }
             if (search) {
                 Field("搜索全部对话",query) { query = it }
