@@ -114,9 +114,10 @@ fn report(kind: &str, body: &V, format: &str, warnings: &V) -> V {
         )));
         let rules = arr(&ext["regex_scripts"]);
         if !rules.is_empty() {
+            let enabled = rules.iter().filter(|r| r["disabled"] != true && r["enabled"] != false).count();
             notes.push(json!(format!(
-                "内嵌正则 {} 条，需在存档设置中启用",
-                rules.len()
+                "内嵌正则 {} 条：{} 条开启、{} 条关闭。新故事默认加载；旧故事保留原选择",
+                rules.len(), enabled, rules.len() - enabled
             )))
         }
         for r in rules {

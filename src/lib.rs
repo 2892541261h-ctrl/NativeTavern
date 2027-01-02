@@ -21,6 +21,8 @@ mod state;
 mod template;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_tests;
 mod tokens;
 mod variables;
 pub mod vector;
@@ -490,6 +492,7 @@ fn dispatch(c: &Connection, a: &V) -> Result<V> {
         "export" => exchange::export(c, a),
         "components" => ec::components(c, &checked(c, a)?.id),
         "search" => db::search(c, s(a, "text")),
+        "search_all" => db::search_all(c, s(a, "text")),
         "backup" if a["as_json"] == true => Ok(V::String(db::list(c, true)?.to_string())),
         "backup" => db::list(c, true),
         "inspect_backup" | "restore" => {

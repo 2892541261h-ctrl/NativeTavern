@@ -300,6 +300,8 @@ impl Save {
             turns.push(t);
         }
         let ext = &data["extensions"]["native_tavern"];
+        let mut compatibility = a["compat"].as_object().cloned().unwrap_or_default();
+        compatibility.entry("embedded").or_insert(json!(true));
         let mut save = Self {
             schemas: ext.get("schemas").cloned().unwrap_or_else(object),
             actor: s(data, "name").to_owned(),
@@ -323,11 +325,7 @@ impl Save {
                 .cloned()
                 .map(V::Object)
                 .unwrap_or_else(object),
-            compat: a["compat"]
-                .as_object()
-                .cloned()
-                .map(V::Object)
-                .unwrap_or_else(object),
+            compat: V::Object(compatibility),
             managed: serde_json::from_value(
                 ext["managed"]
                     .as_array()

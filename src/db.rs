@@ -129,6 +129,75 @@ pub fn search(c: &Connection, query: &str) -> Result<V> {
     }
     Ok(matches)
 }
+fn search_snippet(text: &str, query: &str) -> String {
+    let lower = text.to_lowercase();
+    let start = lower.find(&query.to_lowercase()).unwrap_or_default();
+    let position = lower.char_indices().take_while(|(offset, _)| *offset < start).count();
+    text.chars().skip(position.saturating_sub(18)).take(96).collect()
+}
+
+pub fn search_all(c: &Connection, text: &str) -> Result<V> {
+    let query = text.trim();
+    let mut stories: Vec<V> = vec![];
+    let mut documents = vec![];
+    if query.is_empty() {
+        return Ok(json!({"stories":stories,"documents":documents}));
+    }
+    let (condition, arg) = if query.chars().count() < 3 {
+        ("instr(lower(story_search.content),lower(?1))>0", query.to_owned())
+    } else {
+        ("story_search MATCH ?1", format!("\"{}\"", query.replace('"', "\"\"")))
+    };
+    let sql = format!("SELECT story_search.save_id,story_search.turn_id,story_search.content,\
+        json_extract(s.body,'$.card'),json_extract(s.body,'$.name') \
+        FROM story_search JOIN saves s ON s.id=story_search.save_id \
+        WHERE {condition} ORDER BY s.updated DESC,s.rowid DESC,story_search.rowid DESC");
+    let mut statement = c.prepare(&sql)?;
+    let mut rows = statement.query([arg])?;
+    let mut positions = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let index = *positions.entry(id.clone()).or_insert_with(|| {
+            stories.push(json!({"id":id,"hits":[]}));
+            stories.len() - 1
+        });
+        stories[index]["card"] = json!(row.get::<_, String>(3)?);
+        stories[index]["name"] = json!(row.get::<_, String>(4)?);
+        stories[index]["hits"].as_array_mut().unwrap().push(json!({
+            "turn":row.get::<_,String>(1)?,
+            "snippet":search_snippet(&row.get::<_,String>(2)?,query)
+        }));
+    }
+    let mut statement = c.prepare("SELECT id,json_extract(body,'$.card'),json_extract(body,'$.name') FROM saves WHERE instr(lower(json_extract(body,'$.name')),lower(?))>0 ORDER BY updated DESC,rowid DESC")?;
+    let rows = statement.query_map([query], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?)))?;
+    for row in rows {
+        let (id, card, name) = row?;
+        if !positions.contains_key(&id) {
+            stories.push(json!({"id":id,"card":card,"name":name,"hits":[]}));
+        }
+    }
+    let mut statement = c.prepare("SELECT id,kind,body FROM library WHERE kind IN ('card','book','preset','persona','regex','macro','quick','script') ORDER BY rowid DESC")?;
+    let mut rows = statement.query([])?;
+    let needle = query.to_lowercase();
+    while let Some(row) = rows.next()? {
+        let body: V = serde_json::from_str(&row.get::<_,String>(2)?)?;
+        let kind: String = row.get(1)?;
+        let data = import::data(&body);
+        let name = data["name"].as_str().or(body["scriptName"].as_str()).unwrap_or("未命名资料");
+        let searchable = match kind.as_str() {
+            "script" | "quick" | "macro" => name.to_owned(),
+            "card" => ["name","description","personality","scenario","first_mes","mes_example","tags"]
+                .iter().filter_map(|key| data.get(key)).map(|value| value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())).collect::<Vec<_>>().join("\n"),
+            _ => body.to_string(),
+        };
+        if searchable.to_lowercase().contains(&needle) {
+            documents.push(json!({"id":row.get::<_,String>(0)?,"kind":kind,"name":name,
+                "snippet":search_snippet(&searchable,query)}));
+        }
+    }
+    Ok(json!({"stories":stories,"documents":documents}))
+}
+
 pub fn index(c: &Connection, save: &Save) -> Result<()> {
     ec::write(c, save)?;
     c.execute("DELETE FROM story_search WHERE save_id=?", [&save.id])?;

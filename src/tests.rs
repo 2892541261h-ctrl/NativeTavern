@@ -660,7 +660,11 @@ fn lore_logic_and_token_budget() -> Result<()> {
 
 #[test]
 fn legacy_archive_and_component_provenance() -> Result<()> {
-    let (app, save) = fixture();
+    let (app, mut save) = fixture();
+    // New stories now opt into embedded rules. Build the legacy fixture
+    // explicitly so this still exercises an archive with no compat field.
+    save.compat = object();
+    app.transaction(|c| db::persist(c, &mut save, "legacy_fixture"))?;
     let mut old = app.transaction(|c| db::list(c, true))?;
     old.as_object_mut().unwrap().remove("originals");
     assert!(old["saves"][0].get("compat").is_none());
