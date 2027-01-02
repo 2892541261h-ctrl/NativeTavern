@@ -147,7 +147,8 @@ pub fn parse(a: &V) -> Result<(V, V)> {
         "settings" => {
             body = json!({"chat":s(&body,"chat"),"simulation":s(&body,"simulation"),
             "embedding":s(&body,"embedding"),"semantic_memory":body["semantic_memory"].as_bool().unwrap_or(false),
-            "theme":s(&body,"theme"),"dynamic":body["dynamic"].as_bool().unwrap_or(true),
+            "theme":s(&body,"theme"),"dynamic":body["dynamic"].as_bool().unwrap_or(false),
+            "reading_font":body["reading_font"].as_str().unwrap_or("衬线"),
             "font":body["font"].as_u64().unwrap_or(16).clamp(12,28),"background":s(&body,"background")})
         }
         _ => return Err("未知资料类型".into()),

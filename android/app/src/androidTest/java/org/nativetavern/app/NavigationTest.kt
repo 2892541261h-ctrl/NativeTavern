@@ -61,4 +61,27 @@ class NavigationTest {
         ui.activityRule.scenario.recreate()
         ui.onNode(hasSetTextAction()).assertTextContains("海棠")
     }
+
+    @Test fun missingCharacterStoryRemainsReadableAndReturnsToStories() {
+        assertTrue(ui.activity.application is IsolatedApp)
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[TavernModel::class.java] }
+        ui.waitUntil(20_000) { !vm.busy }
+        ui.runOnIdle { vm.put("card", obj("name" to "缺失测试角色", "first_mes" to "仍然保留的故事正文")) }
+        ui.waitUntil(20_000) { !vm.busy && vm.entries("card").any { it.title() == "缺失测试角色" } }
+        val card = vm.entries("card").first { it.title() == "缺失测试角色" }.str("id")
+        ui.runOnIdle { vm.create(obj("card" to card)) }
+        ui.waitUntil(20_000) { !vm.busy && vm.chat }
+        // Exercise missing metadata in Compose. The Rust integration test removes
+        // the actual card and checks opening; never mix platform and bundled SQLite.
+        ui.runOnIdle {
+            vm.library = vm.library.cloneJson().put("library", JSONArray(vm.library.rows("library").filter { it.str("id") != card }))
+            vm.navigation.showArea(AppArea.Stories)
+        }
+        ui.onNodeWithText("角色卡已缺失", substring = true).assertExists()
+        ui.onNodeWithText("缺失测试角色").performClick()
+        ui.waitUntil(20_000) { !vm.busy && vm.chat }
+        ui.onNodeWithText("仍然保留的故事正文").assertIsDisplayed()
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.onNode(hasText("故事") and hasClickAction()).assertIsSelected()
+    }
 }

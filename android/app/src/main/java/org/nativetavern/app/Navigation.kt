@@ -15,6 +15,8 @@ internal sealed interface AppRoute {
     data object Home : AppRoute
     data class Character(val id: String) : AppRoute
     data class Document(val kind: String, val item: JSONObject) : AppRoute
+    data class EmbeddedRegex(val card: String) : AppRoute
+    data class EmbeddedBook(val card: String) : AppRoute
     data object Conversation : AppRoute
     data object Workbench : AppRoute
 }
@@ -48,6 +50,8 @@ internal class TavernNavigation {
     val materials = BrowseState()
     val extensions = BrowseState()
     val readingPositions = mutableStateMapOf<String, Pair<Int, Int>>()
+    var settingsSection by mutableStateOf("")
+    var workbenchTab by mutableIntStateOf(0)
     val canGoBack get() = stack.isNotEmpty() || route != AppRoute.Home || area != AppArea.Characters
 
     fun showArea(next: AppArea) {
@@ -79,5 +83,6 @@ internal class TavernNavigation {
         showArea(AppArea.Characters)
         characters.reset(); stories.reset(); materials.reset(); extensions.reset()
         readingPositions.clear()
+        settingsSection = ""; workbenchTab = 0
     }
 }

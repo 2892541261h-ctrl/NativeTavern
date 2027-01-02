@@ -63,6 +63,20 @@ fn embedded_regex_defaults_only_for_new_saves() -> Result<()> {
 }
 
 #[test]
+fn reading_preferences_round_trip_without_changing_existing_color_choice() -> Result<()> {
+    let c = db::open(":memory:")?;
+    let inserted = db::put(&c, &json!({"kind":"settings","body":{"reading_font":"系统","font":22,"dynamic":true}}))?;
+    let body = db::get(&c, s(&inserted,"id"), "settings")?;
+    assert_eq!(body["reading_font"], "系统");
+    assert_eq!(body["font"], 22);
+    assert_eq!(body["dynamic"], true);
+    let (fresh, _) = import::parse(&json!({"kind":"settings","body":{}}))?;
+    assert_eq!(fresh["dynamic"], false);
+    assert_eq!(fresh["reading_font"], "衬线");
+    Ok(())
+}
+
+#[test]
 fn missing_character_stories_still_list_search_and_open() -> Result<()> {
     let (app, save) = tests::fixture();
     app.transaction(|c| {

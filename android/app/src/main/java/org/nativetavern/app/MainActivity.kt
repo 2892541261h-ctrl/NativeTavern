@@ -95,54 +95,23 @@ private fun TavernApp(vm: TavernModel) {
                     if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     when (val route = navigation.route) {
                         AppRoute.Home -> {
-                            if (navigation.area !in listOf(AppArea.Characters, AppArea.Stories)) Column(Modifier.padding(start = 22.dp, end = 20.dp, top = 15.dp, bottom = 10.dp)) {
-                                Text(navigation.area.label, style = MaterialTheme.typography.headlineMedium)
-                                Text(when (navigation.area) {
-                                    AppArea.Characters -> "每个故事，都从一次相遇开始"
-                                    AppArea.Stories -> "那些还在继续的片刻"
-                                    AppArea.Materials -> "故事会用到的底稿"
-                                    AppArea.Extensions -> "脚本与快捷回复，各有所属"
-                                    AppArea.Settings -> "让使用习惯，留在手边"
-                                }, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                            }
                             when (navigation.area) {
                                 AppArea.Characters -> CharactersScreen(vm)
                                 AppArea.Stories -> StoriesScreen(vm)
-                                AppArea.Materials -> MaterialsHome(vm)
-                                AppArea.Extensions -> ExtensionsHome(vm)
-                                AppArea.Settings -> Settings(vm)
+                                AppArea.Materials -> MaterialsScreen(vm)
+                                AppArea.Extensions -> ExtensionsScreen(vm)
+                                AppArea.Settings -> SettingsScreen(vm)
                             }
                         }
                         AppRoute.Conversation -> Conversation(vm)
                         AppRoute.Workbench -> Studio(vm)
                         is AppRoute.Character -> CharacterScreen(vm, route.id)
                         is AppRoute.Document -> LibraryEditor(vm, route.kind, route.item) { navigation.back() }
+                        is AppRoute.EmbeddedRegex -> EmbeddedRegexScreen(vm, route.card)
+                        is AppRoute.EmbeddedBook -> EmbeddedBookEditor(vm, route.card) { navigation.back() }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MaterialsHome(vm: TavernModel) {
-    Page {
-        Collection(vm, "persona", "玩家人设", obj("name" to "新人设", "description" to ""))
-        Collection(vm, "book", "世界书", obj("name" to "新世界书", "entries" to JSONArray()))
-        Collection(vm, "preset", "提示词预设", obj("name" to "新预设", "prompts" to JSONArray()))
-        Collection(vm, "regex", "独立正则", obj("name" to "新正则", "findRegex" to "", "replaceString" to ""))
-    }
-}
-
-@Composable
-private fun ExtensionsHome(vm: TavernModel) {
-    Page {
-        Collection(vm, "script", "助手脚本", obj("name" to "新脚本", "content" to ""))
-        Collection(vm, "quick", "快捷回复", obj("name" to "快捷回复", "qrList" to JSONArray()))
-        Collection(vm, "macro", "自定义宏", obj("name" to "新宏", "macros" to JSONObject()))
-        Section("授权管理", "授权按故事和面板内容区分，应用会话结束后失效。") {
-            Hint(if (vm.grants.isEmpty()) "当前没有已授权的脚本" else "当前有 ${vm.grants.size} 项授权")
-            Action("撤销全部脚本权限", vm.grants.isNotEmpty()) { vm.grants = emptySet() }
         }
     }
 }

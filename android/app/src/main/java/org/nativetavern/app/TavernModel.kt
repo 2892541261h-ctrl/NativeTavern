@@ -69,6 +69,11 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     var debug by mutableStateOf("")
     var skipRequested by mutableStateOf(false)
     var grants by mutableStateOf(setOf<String>())
+    val runtimeNotes = mutableStateListOf<String>()
+    fun recordRuntime(message: String) {
+        runtimeNotes.add(0, message)
+        while (runtimeNotes.size > 30) runtimeNotes.removeAt(runtimeNotes.lastIndex)
+    }
     val save get() = session.child("save")
     val pending get() = !session.isNull("pending")
     val settings get() = entry("settings").child("body")
@@ -108,7 +113,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         if (kind == "connection" && secret != null) withContext(Dispatchers.IO) { vault.write(result.str("id"), body.str("url"), secret) }
         if (kind == "card") revoke(id)
         refresh()
-        if (kind == "preset" && id.isNotEmpty() && id == save.str("preset")) {
+        if (id.isNotEmpty() && ((kind == "preset" && id == save.str("preset")) || (kind == "card" && id == save.str("card")))) {
             activate(call(request("open")) as JSONObject)
         }
         debug = ""
@@ -117,6 +122,7 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
     private fun activate(view: JSONObject) {
         if (save.str("id") != view.child("save").str("id")) {
             queued = ""; draft = ""; focusTurn = ""
+            runtimeNotes.clear()
         }
         session = view
         val warning = listOf(view.str("ec_warning"),view.str("display_error"),view.str("retrieval_warning"))
@@ -221,6 +227,9 @@ internal class TavernModel(private val app: Application) : AndroidViewModel(app)
         }
     }
     fun revoke(id: String) { grants = grants.filterNot { it.startsWith("$id|") }.toSet() }
+    suspend fun validateRegex(body: JSONObject) {
+        call(obj("action" to "inspect", "kind" to "regex", "bytes" to Base64.encodeToString(body.toString().toByteArray(), Base64.NO_WRAP)))
+    }
     fun grant(origin: String) { grants = grants + (save.str("card") + "|" + origin) }
     fun authorized(origin: String) = (save.str("card") + "|" + origin) in grants
     fun read(uri: Uri, kind: String) = task {

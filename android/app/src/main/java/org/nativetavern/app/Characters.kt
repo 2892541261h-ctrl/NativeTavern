@@ -88,7 +88,7 @@ internal fun CharactersScreen(vm: TavernModel) {
             }
             if (cards.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(if (browse.query.isBlank()) "与第一个角色相遇" else "没有找到这个角色",
-                    if (browse.query.isBlank()) "导入自己的 JSON、PNG 或 CHARX 角色卡，\n也可以从一张空白角色卡开始。" else "试试别的名字或标签") {
+                    if (browse.query.isBlank()) "导入 JSON、PNG 或 CHARX 文件，\n也可以创建一张空白角色卡。" else "试试别的名字或标签") {
                     if (browse.query.isBlank()) Button(onClick = { vm.editDocument("card", newCharacter()) }) { Text("创建空白角色") }
                 }
             }
@@ -143,10 +143,17 @@ internal fun CharacterScreen(vm: TavernModel, id: String) {
                 val count = when (entries) { is JSONArray -> entries.length(); is JSONObject -> entries.length(); else -> 0 }
                 val rules = data.child("extensions").optJSONArray("regex_scripts")
                 ContentRow("内嵌正则 · ${rules?.length() ?: 0} 条", "保留每条规则的启停状态；新故事默认加载", "来源 · 当前角色卡") {
-                    vm.editDocument("card", item)
+                    vm.navigation.push(AppRoute.EmbeddedRegex(id))
                 }
                 Spacer(Modifier.height(8.dp))
-                ContentRow("内嵌世界书 · $count 条", "与角色卡一起保存", "来源 · 当前角色卡") { vm.editDocument("card", item) }
+                ContentRow("内嵌世界书 · $count 条", "与角色卡一起保存", "来源 · 当前角色卡") { vm.navigation.push(AppRoute.EmbeddedBook(id)) }
+                Spacer(Modifier.height(8.dp))
+                val scripts = cardScripts(item)
+                ContentRow("助手脚本 · ${scripts.size} 项", "查看源码、启用状态与实际授权", "来源 · 当前角色卡") {
+                    vm.navigation.extensions.characterId = id
+                    vm.navigation.extensions.category = "script"
+                    vm.navigation.showArea(AppArea.Extensions)
+                }
             }
             item { Text("关联故事 · ${stories.size}", style = MaterialTheme.typography.titleMedium) }
             if (stories.isEmpty()) item { Hint("还没有故事。准备好时，就从一次相遇开始。") }

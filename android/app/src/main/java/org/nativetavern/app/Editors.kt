@@ -12,6 +12,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 // A PNG's base64 image can be much larger than the editable JSON. Skip it
 // before serializing the private draft and keep the original string intact.
@@ -31,6 +32,7 @@ internal fun ObjectEditor(
     original: JSONObject,
     dismiss: () -> Unit,
     save: (JSONObject) -> Unit,
+    validate: suspend (JSONObject) -> Unit = {},
     fields: @Composable (JSONObject) -> Unit
 ) {
     var draft by remember(original) {
@@ -39,6 +41,8 @@ internal fun ObjectEditor(
     var raw by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var problems by remember { mutableStateOf(setOf<String>()) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = dismiss,properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -58,10 +62,15 @@ internal fun ObjectEditor(
                 if (error.isNotBlank()) Text(error,color = MaterialTheme.colorScheme.error)
                 Tools {
                     Action("取消",onClick = dismiss)
-                    Button(enabled = problems.isEmpty(),onClick = {
-                        try { save(draft); dismiss() }
-                        catch (e: Exception) { error = e.message ?: "格式错误" }
-                    }) { Text("保存") }
+                    Button(enabled = problems.isEmpty() && !saving,onClick = {
+                        scope.launch {
+                            saving = true
+                            try { validate(draft); save(draft); dismiss() }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { error = e.message ?: "格式错误" }
+                            finally { saving = false }
+                        }
+                    }) { Text(if (saving) "正在校验" else "保存") }
                 }
             }
         }
@@ -234,7 +243,7 @@ private fun PresetFields(body: JSONObject) {
 }
 
 @Composable
-private fun BookFields(body: JSONObject) {
+internal fun BookFields(body: JSONObject) {
     Flag(body,"recursive_scanning","递归触发",true)
     NumberValue(body,"scan_depth","回看消息数",4)
     ObjectList(body,"entries","世界书条目",{ obj("content" to "","keys" to JSONArray()) },
@@ -270,14 +279,19 @@ internal fun LibraryEditor(vm: TavernModel,kind: String,item: JSONObject,dismiss
         "card" -> "角色卡"
         "preset" -> "提示词预设"
         "book" -> "世界书"
+        "regex" -> "独立正则"
+        "script" -> "助手脚本"
+        "quick" -> "快捷回复"
+        "macro" -> "自定义宏"
         else -> "玩家人设"
     }
     ObjectEditor(title,item.child("body"),dismiss,{ body ->
-        require(body.data().str("name").isNotBlank() || kind in listOf("book","preset")) { "请填写名称" }
+        require(body.data().str("name").isNotBlank() || kind in listOf("book","preset","regex","script","quick","macro")) { "请填写名称" }
         vm.put(kind,body,item.str("id"))
-    }) { body ->
+    }, validate = { if (kind == "regex") vm.validateRegex(it) }) { body ->
         val data = if (kind == "card") body.data() else body
-        TextValue(data,"name","名称")
+        if (kind != "regex") TextValue(data,"name","名称")
+        if (item.has("id")) Tools { ExportControls(vm,item) }
         when(kind) {
             "card" -> {
                 ListValue(data,"tags","标签，逗号分隔")
@@ -292,12 +306,54 @@ internal fun LibraryEditor(vm: TavernModel,kind: String,item: JSONObject,dismiss
                 TextValue(data,"mes_example","示例对话")
                 TextValue(data,"system_prompt","扮演约束")
                 TextValue(data,"post_history_instructions","末尾指令")
+                Action("内嵌正则", item.has("id")) { dismiss(); vm.navigation.push(AppRoute.EmbeddedRegex(item.str("id"))) }
+                Action("内嵌世界书", item.has("id")) { dismiss(); vm.navigation.push(AppRoute.EmbeddedBook(item.str("id"))) }
             }
             "preset" -> PresetFields(body)
             "book" -> BookFields(body)
+            "regex" -> if (body.has("items")) ObjectList(body,"items","规则",{ newDocument("regex") },
+                { it.str("scriptName").ifBlank { it.str("name") } }) { RegexFields(it) } else RegexFields(body)
+            "script" -> {
+                Flag(body,"enabled","启用",true)
+                TextValue(body,"content","脚本源码")
+                Hint("运行前需要在故事面板中授权。外部模块与部分酒馆助手接口尚未适配。")
+            }
+            "quick" -> ObjectList(body,if (body.has("items")) "items" else "qrList","快捷回复",{ obj("label" to "新回复","message" to "") },
+                { it.str("label") }) {
+                TextValue(it,"label","按钮名称")
+                TextValue(it,if (it.has("mes")) "mes" else "message","内容或命令")
+                Flag(it,"isHidden","隐藏按钮")
+            }
+            "macro" -> TextValue(body,"description","备注（宏映射在高级 JSON 中编辑）")
             else -> TextValue(data,"description","经历、偏好与身份")
         }
     }
+}
+
+@Composable
+internal fun RegexFields(body: JSONObject) {
+    TextValue(body,if (body.has("name") && !body.has("scriptName")) "name" else "scriptName","规则名称")
+    TextValue(body,if (body.has("find") && !body.has("findRegex")) "find" else "findRegex","匹配表达式")
+    TextValue(body,if (body.has("replace") && !body.has("replaceString")) "replace" else "replaceString","替换内容")
+    Flag(body,"disabled","禁用规则")
+    if (body.has("enabled")) Flag(body,"enabled","启用",true)
+    if (body.has("stage")) Choice(body,"stage","执行阶段",listOf("input" to "用户输入","output" to "角色输出","display" to "界面显示","context" to "提示词","lore" to "世界书"))
+    else {
+        val places = body.optJSONArray("placement") ?: JSONArray()
+        val current = remember(body) { mutableStateListOf<Int>().apply { repeat(places.length()) { add(places.optInt(it)) } } }
+        Hint("作用阶段；全部不选时沿用引擎的全部阶段")
+        Tools {
+            listOf(1 to "用户输入",2 to "角色输出",3 to "命令",5 to "世界书",6 to "推理").forEach { (id,label) ->
+                FilterChip(id in current, { if (id in current) current.remove(id) else current.add(id); body.put("placement",JSONArray(current.toList())) }, label = { Text(label) })
+            }
+        }
+    }
+    Flag(body,"markdownOnly","仅影响显示")
+    Flag(body,"promptOnly","仅影响提示词")
+    NumberValue(body,"minDepth","最小深度（-1 为不限）",-1,-1.0)
+    NumberValue(body,"maxDepth","最大深度（-1 为不限）",-1,-1.0)
+    ListValue(body,"trimStrings","捕获结果裁剪，每行一项",true)
+    Hint("保留未知字段。保存前校验 JavaScript 正则；不会自动运行 HTML 面板。")
 }
 
 @Composable

@@ -165,11 +165,12 @@ internal fun ScriptPanel(vm: TavernModel, panel: String = panelHtml(vm), message
                         val command = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
                         val current = allowed.filter { permitted(it) }.toSet()
                         if (!allowedCommand(command,current) || (command.str("action")=="patch" && !permitted("write"))) {
+                            scope.launch { vm.recordRuntime("${vm.card.str("name")} · ${command.str("action")} · 未授权或接口尚未支持") }
                             reply.postMessage(obj("request" to command.optLong("request"),"error" to "未授权").toString())
                             return@addWebMessageListener
                         }
                         when (command.str("action")) {
-                            "draft" -> vm.draft = command.str("text")
+                            "draft" -> { vm.draft = command.str("text"); vm.recordRuntime("${vm.card.str("name")} · 已填写草稿") }
                             "patch" -> vm.change("script",obj("patch" to command.getJSONArray("patch")))
                             "get" -> scope.launch {
                                 val url = command.str("url")

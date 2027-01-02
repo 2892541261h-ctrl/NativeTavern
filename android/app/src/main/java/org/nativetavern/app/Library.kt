@@ -68,7 +68,7 @@ internal fun Picker(label: String, choices: List<Pair<String,String>>, current: 
     }
 }
 @Composable
-private fun LibraryPicker(vm: TavernModel,kind: String,label: String,current: String,select: (String) -> Unit) {
+internal fun LibraryPicker(vm: TavernModel,kind: String,label: String,current: String,select: (String) -> Unit) {
     val options = listOf("" to if (kind == "connection") "本地演示" else "无") +
         vm.entries(kind).map { it.str("id") to it.title() }
     Picker(label,options,current,select)
@@ -80,7 +80,7 @@ internal fun Options(vm: TavernModel, card: JSONObject?, dismiss: () -> Unit) {
     var persona by remember { mutableStateOf(initial.str("persona")) }
     var preset by remember { mutableStateOf(initial.str("preset")) }
     var book by remember { mutableStateOf(initial.str("book")) }
-    var compat by remember { mutableStateOf(initial.child("compat").cloneJson()) }
+    var compat by remember { mutableStateOf(initial.child("compat").cloneJson().apply { if (card != null) put("embedded", true) }) }
     var greeting by remember { mutableStateOf("0") }
     AlertDialog(onDismissRequest = dismiss,title = { Text(if (card == null) "存档设置" else "开启新故事") },text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -138,7 +138,7 @@ internal fun Collection(vm: TavernModel, kind: String, label: String, example: J
     edit?.let { LibraryEditor(vm,kind,it) { edit = null } }
 }
 @Composable
-private fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {
+internal fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {
     val body = item.child("body")
     var name by remember { mutableStateOf(body.str("name")) }
     var url by remember { mutableStateOf(body.str("url").ifBlank { "https://api.openai.com/v1" }) }
@@ -160,71 +160,6 @@ private fun Connection(vm: TavernModel, item: JSONObject, dismiss: () -> Unit) {
         }) { Text("保存") }
     },dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
 }
-@Composable
-internal fun Settings(vm: TavernModel) {
-    var connection by remember { mutableStateOf<JSONObject?>(null) }
-    val oldDb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) vm.exportMigrationBackup(it)
-    }
-    val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
-        if (it != null) vm.export(it)
-    }
-    val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) vm.read(it,"restore")
-    }
-    val settings = vm.settings
-    fun update(key: String, value: Any) = vm.put("settings",settings.cloneJson().put(key,value))
-    Page {
-        Section("模型连接","聊天发送角色和可见上下文。推演还会发送幕后事实和脚本变量。默认使用离线演示，两个模型可以独立选择。") {
-            LibraryPicker(vm,"connection","聊天",settings.str("chat")) { update("chat",it) }
-            LibraryPicker(vm,"connection","推演",settings.str("simulation")) { update("simulation",it) }
-            vm.entries("connection").forEach { item ->
-                TextButton(onClick = { connection = item }) { Text(item.title()+" · "+item.child("body").str("model")) }
-            }
-            Action("添加连接") { connection = JSONObject() }
-        }
-        Section("语义记忆检索","默认关闭。启用后会把最近四条角色可见消息，以及首次索引或内容变化的角色可见记忆发送到所选 HTTPS 向量服务。幕后事实不会上传。服务不可用时仍使用本地全文检索。") {
-            Tools {
-                Text("启用语义检索")
-                Switch(settings.optBoolean("semantic_memory"),onCheckedChange = {
-                    val selected = settings.str("embedding")
-                    if (it && vm.entries("connection").none { connection -> connection.str("id") == selected }) {
-                        vm.notice = "请先选择有效的向量服务连接"
-                    } else update("semantic_memory",it)
-                })
-            }
-            LibraryPicker(vm,"connection","向量服务",settings.str("embedding")) { update("embedding",it) }
-        }
-        Collection(vm,"persona","玩家人设",obj("name" to "旅行者","description" to ""))
-        Section("外观") {
-            val themes = listOf("跟随系统","浅色","深色")
-            Picker("主题",themes.map { it to it },settings.str("theme").ifBlank { themes.first() }) { update("theme",it) }
-            val bg = listOf("默认","薄荷","纸张")
-            Picker("聊天背景",bg.map { it to it },settings.str("background").ifBlank { bg.first() }) { update("background",it) }
-            Tools {
-                Text("动态配色")
-                Switch(settings.optBoolean("dynamic",true),onCheckedChange = { update("dynamic",it) })
-            }
-            Picker("字号",(12..28 step 2).map { "$it" to "$it sp" },settings.optInt("font",16).toString()) {
-                update("font",it.toInt())
-            }
-        }
-        Section("隐私与迁移","备份是明文 JSON，包含角色、对话、幕后信息和设置。请妥善保管。密钥和脚本授权不会导出。") {
-            Tools {
-                Action("导出备份",!vm.busy) { write.launch("NativeTavern.json") }
-                Action("恢复备份",!vm.busy) { read.launch(arrayOf("*/*")) }
-            }
-            Hint("选择文件后先校验并预览，确认后才会替换本机数据。")
-            if (remember(vm.library) { vm.migrationBackup() } != null) {
-                Hint("升级前的 SQLite 副本可供离线恢复。包含私人数据，不能通过 JSON 恢复入口打开。")
-                Action("导出升级前数据库",!vm.busy) { oldDb.launch("NativeTavern-before.sqlite") }
-            }
-            Action("撤销全部脚本权限") { vm.grants = emptySet() }
-        }
-    }
-    connection?.let { Connection(vm,it) { connection = null } }
-}
-
 @Composable
 internal fun RestoreDialog(vm: TavernModel, summary: JSONObject) {
     val saves = summary.getInt("saves")
